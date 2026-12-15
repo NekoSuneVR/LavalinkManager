@@ -435,7 +435,7 @@ describe('repeated commands', () => {
   it('gives the first result again, also after a restart', async () => {
     const create = { operationId: 'network-1' };
     const input = { name: 'lava', subnet: null, gateway: null, ipv6: false, outboundIpv4: null };
-    const first = (await outputOf(run('network.create', input, create))) as { id: string };
+    const first = await outputOf<{ id: string }>(run('network.create', input, create));
     expect(await outputOf(run('network.create', input, create))).toEqual(first);
     const restarted = { ...create, on: newRunner() };
     expect(await outputOf(run('network.create', input, restarted))).toEqual(first);
