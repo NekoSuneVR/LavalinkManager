@@ -1,0 +1,75 @@
+# Lavalink Manager with an agent for this server. See docs/deployment.md.
+#   cp .env.example .env
+#   docker compose up -d
+#   docker compose logs backend     shows the code for the setup page
+name: lavalink-manager
+
+x-limits: &limits
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 200
+
+services:
+  backend:
+    <<: *limits
+    image: ghcr.io/nekosunevr/lavalink-manager-backend:${LM_VERSION:-edge}
+    # Only for the agent on this server. It is in the network of the host.
+    ports:
+      - 127.0.0.1:${LM_API_PORT:-4000}:4000
+    environment:
+      LM_PUBLIC_URL: ${LM_PUBLIC_URL:-http://localhost:${LM_PORT:-3000}}
+      LM_AGENT_URLS: http://127.0.0.1:${LM_API_PORT:-4000}
+      LM_AGENT_IMAGE: ghcr.io/nekosunevr/lavalink-manager-agent:${LM_VERSION:-edge}
+      LM_LOCAL_AGENT_TOKEN_FILE: /enrolment/token
+      # Requests come from the dashboard, which has a private address.
+      LM_TRUST_PROXY: loopback,uniquelocal
+      LM_LOG_LEVEL: ${LM_LOG_LEVEL:-info}
+    volumes:
+      - data:/data
+      # Apart from the data, so that one backup does not contain both.
+      - keys:/keys
+      - enrolment:/enrolment
+    tmpfs: [/tmp]
+    mem_limit: 512m
+
+  dashboard:
+    <<: *limits
+    image: ghcr.io/nekosunevr/lavalink-manager-dashboard:${LM_VERSION:-edge}
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - ${LM_BIND:-127.0.0.1}:${LM_PORT:-3000}:3000
+    tmpfs: [/tmp, /app/apps/web/.next/cache]
+    mem_limit: 512m
+
+  agent:
+    <<: *limits
+    image: ghcr.io/nekosunevr/lavalink-manager-agent:${LM_VERSION:-edge}
+    depends_on:
+      backend:
+        condition: service_healthy
+    # To see the addresses and ports of the server instead of its own.
+    network_mode: host
+    environment:
+      LM_MANAGER_URL: http://127.0.0.1:${LM_API_PORT:-4000}
+      LM_ENROL_TOKEN_FILE: /enrolment/token
+    volumes:
+      # Full control of this server. Only the agent has it.
+      - /var/run/docker.sock:/var/run/docker.sock
+      - agent:/data
+      - type: volume
+        source: enrolment
+        target: /enrolment
+        read_only: true
+        volume:
+          nocopy: true
+    mem_limit: 256m
+
+volumes:
+  data:
+  keys:
+  enrolment:
+  agent:

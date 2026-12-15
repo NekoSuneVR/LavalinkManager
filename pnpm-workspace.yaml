@@ -4,5 +4,8 @@ packages:
 
 # Packages allowed to run install scripts. Everything else is blocked.
 onlyBuiltDependencies:
-  - better-sqlite3
   - esbuild
+
+# Contains finished binaries for every system, so it must not be compiled.
+ignoredBuiltDependencies:
+  - better-sqlite3
