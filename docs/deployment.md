@@ -1,6 +1,6 @@
 # Deployment
 
-Planned production layout, to be built in Phase 14. **Only the [agent](agent.md) has an image that you can build.**
+The manager runs as three containers. CI builds them on AMD64 and ARM64, and uses them to run a real Lavalink server before anything is published. The updater and the setup wizard are still planned.
 
 ## Containers
 
@@ -8,19 +8,52 @@ Planned production layout, to be built in Phase 14. **Only the [agent](agent.md)
 | ---------------------------- | ------------------ | ---------------------------------------- |
 | `lavalink-manager-dashboard` | Manager            | Web interface                            |
 | `lavalink-manager-backend`   | Manager            | API, scheduler, database                 |
-| `lavalink-manager-updater`   | Manager            | Docker socket, no published ports        |
 | `lavalink-manager-agent`     | Every managed host | Docker socket, outbound connections only |
+| `lavalink-manager-updater`   | Manager            | Planned                                  |
 
-All images will be built for AMD64 and ARM64. The dashboard and backend run without root. The agent and updater need the Docker socket, which is equal to root whichever user they run as.
+They are at `ghcr.io/nekosunevr/`. The dashboard and backend run without root. The agent needs the Docker socket, which is equal to root whichever user it runs as.
+
+| Tag      | Contents                                                    |
+| -------- | ----------------------------------------------------------- |
+| `edge`   | Newest build of the main branch. For trying it out.         |
+| `sha-…`  | One exact build                                             |
+| `1.2.3`  | A release. There is none yet.                               |
+| `latest` | Newest release that is not a prerelease. There is none yet. |
 
 ## First start
 
-`docker compose up -d` should be enough on a clean Linux host:
+Needs Linux with Docker Engine 25 or newer and the Compose plugin.
 
-1. The backend creates its database. If no master key is supplied, it generates one in its own volume and asks the administrator to save a copy during setup.
-2. The local agent enrols through a token on a volume shared only with the backend (`LM_LOCAL_AGENT_TOKEN_FILE`).
-3. The dashboard listens on `127.0.0.1` by default. Reach it through an SSH tunnel, a private network or a reverse proxy with HTTPS.
-4. The setup page needs a one-time code from the backend log, so a stranger cannot claim a new installation.
+```sh
+git clone https://github.com/NekoSuneVR/LavalinkManager.git
+cd LavalinkManager/deploy
+cp .env.example .env
+docker compose up -d
+docker compose logs backend
+```
+
+1. The last command shows a **setup code**, so that a stranger cannot claim a new installation.
+2. The dashboard listens on `127.0.0.1:3000`. From your own computer, open a tunnel and leave it running:
+
+   ```sh
+   ssh -L 3000:127.0.0.1:3000 your-server
+   ```
+
+3. Open <http://localhost:3000/setup> and enter the code.
+4. The server appears under Docker hosts by itself. Create an instance there.
+5. **Back up the encryption key.** Stored passwords cannot be recovered without it:
+
+   ```sh
+   docker compose cp backend:/keys/master.key ./master.key
+   ```
+
+   Keep the copy somewhere safe, and delete it from the server.
+
+If port 3000 or 4000 is taken, change `LM_PORT` or `LM_API_PORT` in `.env`. With another `LM_PORT`, change `LM_PUBLIC_URL` to match, and use that port in the tunnel as well.
+
+Update by hand with `docker compose pull` and `docker compose up -d`. Lavalink servers keep running. `docker compose down -v` **deletes the database and the encryption key**.
+
+For a ready-made server with YouTube and Spotify plugins, see [Music node](music-node.md).
 
 ## Persistent data
 
@@ -32,7 +65,8 @@ All images will be built for AMD64 and ARM64. The dashboard and backend run with
 
 ## Reverse proxy
 
-- The dashboard needs HTTPS and WebSocket support.
+- The dashboard needs HTTPS and WebSocket support. Set `LM_PUBLIC_URL` to the HTTPS address.
+- It must set `X-Forwarded-For` to the address of the visitor, and not pass on one that the visitor sent. Without a reverse proxy, all visitors seem to have the address of the dashboard container, so they share one request limit and the audit log cannot tell them apart.
 - Remote agents need to reach `/agent/` over HTTPS, with WebSocket support.
 - Lavalink nodes need WebSocket support, plus any extra routes their platforms declare.
 - Proxy configurations for nodes must block `/youtube`. See the [security model](security-model.md#youtube-tokens).
@@ -45,7 +79,7 @@ Agents are updated after the backend. The backend supports the current and previ
 
 ## Resource targets
 
-Goals to measure on a Raspberry Pi 5, not results:
+Goals to measure on a Raspberry Pi 5, not results. Shortly after the start test on an ARM64 server of GitHub, the dashboard used 52 MB, the backend 49 MB and the agent 28 MB.
 
 | Component                      | Idle memory  |
 | ------------------------------ | ------------ |
@@ -56,4 +90,4 @@ If the agent misses its target, reconsider its runtime ([decision 2](decisions/0
 
 ## Releases
 
-A release workflow will be the only thing that publishes images to GitHub Container Registry, with version tags, digests and an SBOM. Pull requests build but never publish.
+The CI workflow is the only thing that publishes images. Pushes to `main` and version tags do, after every check passed. Pull requests build and test but never publish. An SBOM is still planned.

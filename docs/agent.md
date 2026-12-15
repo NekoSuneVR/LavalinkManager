@@ -10,21 +10,15 @@ A small program on every server that should run Lavalink. It opens the connectio
 - An AMD64 or ARM64 processor
 - The manager must be reachable over HTTPS, including WebSockets. Its reverse proxy has to pass on `/agent/` as well as `/api/`.
 
-The agent has not been tested on a real Docker Engine yet. [TODO.md](../TODO.md) shows what is verified.
+The agent is tested on a real Docker Engine with every change, on AMD64 and ARM64.
 
 ## Install
 
 1. Set `LM_PUBLIC_URL` of the manager to the address that the server will use.
 
-2. There is no published image yet. Copy the source code to the server, and build it there in the main folder:
+2. In the dashboard, open Docker hosts, Add host. It shows a command and a Compose file with a token inside. The token works once and expires after 15 minutes.
 
-   ```sh
-   docker build -f apps/agent/Dockerfile -t lavalink-manager-agent:local .
-   ```
-
-3. In the dashboard, open Docker hosts, Add host. It shows a command and a Compose file with a token inside. The token works once and expires after 15 minutes.
-
-4. Run the command on the server. The dashboard says when the agent has connected. The command looks like this:
+3. Run the command on the server. The dashboard says when the agent has connected. The command looks like this:
 
    ```sh
    docker run -d --name lavalink-manager-agent \
@@ -35,7 +29,7 @@ The agent has not been tested on a real Docker Engine yet. [TODO.md](../TODO.md)
      -v lavalink-manager-agent:/data \
      -e LM_MANAGER_URL=https://lavalink.example.com \
      -e LM_ENROL_TOKEN=... \
-     lavalink-manager-agent:local
+     ghcr.io/nekosunevr/lavalink-manager-agent:edge
    ```
 
 `--network host` lets the agent see the addresses and ports of the server instead of its own. Without it, both are shown as unavailable.

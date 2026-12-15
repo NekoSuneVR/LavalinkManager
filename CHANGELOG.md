@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Container images for AMD64 and ARM64, and a Compose file that starts the manager with an agent for its own server.
+- Ready-made Lavalink server with YouTube, SoundCloud, Spotify and Apple Music plugins. The manager does not control it yet.
 - Instances: create Lavalink servers in three short steps or with every setting, and start, stop, restart, rename, clone, export, import and delete them.
 - Changes to an instance wait until you apply them. If the new container does not work, the old one comes back.
 - Memory, processor, Java, environment, restart, storage and proxy settings for each instance, with warnings when the host has too little.

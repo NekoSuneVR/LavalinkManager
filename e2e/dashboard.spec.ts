@@ -26,7 +26,14 @@ function watch(page: Page): string[] {
   return problems;
 }
 
+let visitors = 0;
 const test = base.extend<{ problems: string[] }>({
+  // Each test is another visitor. Together they would exceed the limit for one address.
+  // eslint-disable-next-line no-empty-pattern -- Playwright insists on a pattern here.
+  extraHTTPHeaders: async ({}, use) => {
+    visitors += 1;
+    await use({ 'x-forwarded-for': `198.51.100.${visitors}` });
+  },
   problems: [
     async ({ page }, use) => {
       const problems = watch(page);

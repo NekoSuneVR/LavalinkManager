@@ -42,7 +42,7 @@ Discord is the first and default platform. The design must also allow other voic
 
 Priorities, in order: reliability, security, low resource usage, automation, ease of management.
 
-**Status:** the core platform works: database, API, jobs, secrets, accounts and dashboard. The agent connects Docker hosts, Lavalink versions are found on GitHub and in registries, and instances can be created, changed, networked and deleted. Everything with Docker is so far tested only with a fake Docker Engine. There is no configuration editor, plugin management or updater yet.
+**Status:** the core platform works: database, API, jobs, secrets, accounts and dashboard. The agent connects Docker hosts, Lavalink versions are found on GitHub and in registries, and instances can be created, changed, networked and deleted. CI runs the agent and the images on real Docker Engines, on AMD64 and ARM64. The VPS has not been used yet. There is no configuration editor, plugin management or updater yet.
 
 `§N` in TODO.md refers to section N of the original project specification.
 
@@ -240,6 +240,8 @@ Keep TypeScript at 6.0 until typescript-eslint supports 7 ([decision 7](docs/dec
 - Routes for one instance use `scope: 'instance'`. Changes to a container belong in `apps/api/src/services/lifecycle.ts`, where each step must be safe to repeat and to undo. Saved and running settings are kept apart ([decision 11](docs/decisions/0011-saved-and-running-settings.md)).
 - Response schemas must work in both directions, so use `.overwrite()` instead of `.transform()` in anything that the API also returns.
 - In queries with a join, write the table before each column. The same name in two tables fails only when the query runs.
+- `scripts/smoke.mjs` uses a new installation on real Docker. Extend it when a feature changes what containers do.
+- Declare every dependency in the package that imports it. Files left in `node_modules` can hide a missing one until CI runs.
 - Next.js 16 differs from older versions. Read its guides in `apps/web/node_modules/next/dist/docs` before using a feature.
 
 ### Remote Docker testing
