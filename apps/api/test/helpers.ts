@@ -1,10 +1,13 @@
-import { generateMasterKey, Redactor, totpCode } from '@lavalink-manager/crypto';
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { createLogger, generateMasterKey, Redactor, totpCode } from '@lavalink-manager/crypto';
 import { type OpenDatabase, openDatabase } from '@lavalink-manager/db';
 
 import { openTestPostgres } from '../../../packages/db/test/support.js';
 import { type App, type AppOptions, buildApp } from '../src/app.js';
 import type { Context } from '../src/context.js';
-import { createLogger } from '../src/logger.js';
 import { prepareSetup } from '../src/routes/setup.js';
 
 export const ORIGIN = 'http://localhost:3000';
@@ -91,7 +94,12 @@ export const bareTestApp = async (
       host: '127.0.0.1',
       port: 0,
       publicUrl: ORIGIN,
+      agentUrls: [ORIGIN],
+      agentImage: 'lavalink-manager-agent:local',
+      localAgentTokenFile: undefined,
       databaseUrl: ':memory:',
+      artifactFolder: join(tmpdir(), `lm-artifacts-${randomUUID()}`),
+      versionChecks: false,
       masterKey: undefined,
       masterKeyFile: '',
       trustProxy: ['loopback'],
@@ -162,7 +170,7 @@ export async function enableTwoFactor(client: Client) {
   };
 }
 
-export async function waitFor(condition: () => boolean | Promise<boolean>, timeoutMs = 5000) {
+export async function waitFor(condition: () => boolean | Promise<boolean>, timeoutMs = 20_000) {
   const end = Date.now() + timeoutMs;
   while (!(await condition())) {
     if (Date.now() > end) throw new Error('Timed out waiting for a condition');

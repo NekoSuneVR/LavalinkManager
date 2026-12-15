@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { loadConfig } from '../src/config.js';
-import { acceptJar, resolveInside } from '../src/security/files.js';
+import { resolveInside } from '../src/security/files.js';
 import { fetchOutbound, isPublicAddress } from '../src/security/outbound.js';
 
 describe('outbound requests', () => {
@@ -122,31 +122,6 @@ describe('file paths', () => {
     await expect(resolveInside(join(dir, 'base'), path)).rejects.toMatchObject({
       code: 'invalid_path',
     });
-  });
-});
-
-describe('JAR uploads', () => {
-  // The smallest valid parts: a file header and an end record.
-  const jar = Buffer.concat([
-    Buffer.from([0x50, 0x4b, 0x03, 0x04]),
-    Buffer.alloc(30),
-    Buffer.from([0x50, 0x4b, 0x05, 0x06]),
-    Buffer.alloc(18),
-  ]);
-
-  it('gives the file a generated name', () => {
-    const accepted = acceptJar('..\\..\\evil/My Plugin<1>.jar', jar);
-    expect(accepted.fileName).toMatch(/^[\da-f-]{36}\.jar$/);
-    expect(accepted.displayName).toBe('My Plugin_1_.jar');
-    expect(accepted.sha256).toHaveLength(64);
-  });
-
-  it('refuses files that are not JARs, damaged or too large', () => {
-    expect(() => acceptJar('a.exe', jar)).toThrow('Only .jar');
-    expect(() => acceptJar('a.jar', Buffer.from('#!/bin/sh\necho not a jar file'))).toThrow();
-    expect(() => acceptJar('a.jar', jar.subarray(0, 30))).toThrow('damaged');
-    expect(() => acceptJar('a.jar', jar, 10)).toThrow('too large');
-    expect(() => acceptJar('a.jar', Buffer.alloc(0))).toThrow();
   });
 });
 

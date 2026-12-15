@@ -2,6 +2,8 @@ import { hashPassword } from '@lavalink-manager/crypto';
 import { type Db, flag, newId } from '@lavalink-manager/db';
 import {
   createUserSchema,
+  type HostRole,
+  type InstanceRole,
   resetPasswordSchema,
   updateUserSchema,
   type User,
@@ -16,15 +18,18 @@ import { actorOf, principalOf } from '../plugins/auth.js';
 import { removeTwoFactor } from './account.js';
 import { idParams, noContent } from './common.js';
 
+type Scope = 'global' | 'host' | 'instance';
+
 async function listUsers(db: Db, id?: string): Promise<User[]> {
   let query = db.selectFrom('users').selectAll();
   if (id !== undefined) query = query.where('id', '=', id);
   const users = await query.orderBy('username').execute();
   const assignments = await db
     .selectFrom('role_assignments')
-    .select(['user_id', 'role_id'])
-    .where('scope', '=', 'global')
+    .select(['user_id', 'role_id', 'scope', 'scope_id'])
     .execute();
+  const of = (userId: string, scope: Scope) =>
+    assignments.filter((item) => item.user_id === userId && item.scope === scope);
   return users.map((user) => ({
     id: user.id,
     username: user.username,
@@ -32,7 +37,15 @@ async function listUsers(db: Db, id?: string): Promise<User[]> {
     disabled: user.disabled === 1,
     twoFactorEnabled: user.totp_enabled === 1,
     hasPassword: user.password_hash !== null,
-    roleIds: assignments.filter((a) => a.user_id === user.id).map((a) => a.role_id),
+    roleIds: of(user.id, 'global').map((item) => item.role_id),
+    hostRoles: of(user.id, 'host').map((item) => ({
+      roleId: item.role_id,
+      hostId: item.scope_id,
+    })),
+    instanceRoles: of(user.id, 'instance').map((item) => ({
+      roleId: item.role_id,
+      instanceId: item.scope_id,
+    })),
     createdAt: user.created_at,
     lastLoginAt: user.last_login_at,
   }));
@@ -44,26 +57,39 @@ async function getUser(db: Db, id: string): Promise<User> {
   return user;
 }
 
-/** Replaces roles that apply everywhere. Roles limited to a host or instance are kept. */
-async function setRoles(trx: Db, userId: string, roleIds: readonly string[]): Promise<void> {
+/** Replaces all roles of one scope. */
+async function setRoles(
+  trx: Db,
+  userId: string,
+  scope: Scope,
+  roles: readonly { readonly roleId: string; readonly scopeId: string }[],
+): Promise<void> {
   await trx
     .deleteFrom('role_assignments')
     .where('user_id', '=', userId)
-    .where('scope', '=', 'global')
+    .where('scope', '=', scope)
     .execute();
+  const unique = new Map(roles.map((role) => [`${role.roleId} ${role.scopeId}`, role]));
+  if (unique.size === 0) return;
   await trx
     .insertInto('role_assignments')
     .values(
-      [...new Set(roleIds)].map((roleId) => ({
+      [...unique.values()].map(({ roleId, scopeId }) => ({
         id: newId(),
         user_id: userId,
         role_id: roleId,
-        scope: 'global' as const,
-        scope_id: '',
+        scope,
+        scope_id: scopeId,
       })),
     )
     .execute();
 }
+const everywhere = (roleIds: readonly string[]) =>
+  roleIds.map((roleId) => ({ roleId, scopeId: '' }));
+const onHosts = (roles: readonly HostRole[]) =>
+  roles.map(({ roleId, hostId }) => ({ roleId, scopeId: hostId }));
+const onInstances = (roles: readonly InstanceRole[]) =>
+  roles.map(({ roleId, instanceId }) => ({ roleId, scopeId: instanceId }));
 
 export function userRoutes(app: App, context: Context): void {
   const { db, audit, access, sessions, events } = context;
@@ -86,12 +112,18 @@ export function userRoutes(app: App, context: Context): void {
       schema: { tags, body: createUserSchema, response: { 201: userSchema } },
     },
     async (request, reply) => {
-      const { username, displayName, password, roleIds } = request.body;
+      const { username, displayName, password, roleIds, hostRoles, instanceRoles } = request.body;
       const passwordHash = await hashPassword(password);
       try {
         const user = await db.transaction().execute(async (trx) => {
           await access.lockRoles(trx);
-          await access.assertCanAssign(principalOf(request), roleIds, trx);
+          await access.assertCanAssign(
+            principalOf(request),
+            roleIds,
+            hostRoles,
+            instanceRoles,
+            trx,
+          );
           const id = newId();
           await trx
             .insertInto('users')
@@ -108,12 +140,14 @@ export function userRoutes(app: App, context: Context): void {
               last_login_at: null,
             })
             .execute();
-          await setRoles(trx, id, roleIds);
+          await setRoles(trx, id, 'global', everywhere(roleIds));
+          await setRoles(trx, id, 'host', onHosts(hostRoles));
+          await setRoles(trx, id, 'instance', onInstances(instanceRoles));
           await audit.record(trx, {
             actor: actorOf(request),
             action: 'user.created',
             target: { type: 'user', id, name: username },
-            details: { roleIds },
+            details: { roleIds, hostRoles, instanceRoles },
           });
           return getUser(trx, id);
         });
@@ -136,8 +170,9 @@ export function userRoutes(app: App, context: Context): void {
     async (request) => {
       const principal = principalOf(request);
       const { id } = request.params;
-      const { displayName, disabled, roleIds } = request.body;
-      if (id === principal.userId && (disabled === true || roleIds !== undefined)) {
+      const { displayName, disabled, roleIds, hostRoles, instanceRoles } = request.body;
+      const changesRoles = [roleIds, hostRoles, instanceRoles].some((item) => item !== undefined);
+      if (id === principal.userId && (disabled === true || changesRoles)) {
         throw badRequest('own_account', 'You cannot disable yourself or change your own roles');
       }
       const user = await db.transaction().execute(async (trx) => {
@@ -155,9 +190,17 @@ export function userRoutes(app: App, context: Context): void {
             .execute();
         }
         if (disabled) await sessions.revokeAll(trx, id);
-        if (roleIds !== undefined) {
-          await access.assertCanAssign(principal, roleIds, trx);
-          await setRoles(trx, id, roleIds);
+        if (changesRoles) {
+          const global = roleIds ?? before.roleIds;
+          const limited = hostRoles ?? before.hostRoles;
+          const single = instanceRoles ?? before.instanceRoles;
+          if (global.length + limited.length + single.length === 0) {
+            throw badRequest('role_required', 'Choose at least one role');
+          }
+          await access.assertCanAssign(principal, global, limited, single, trx);
+          await setRoles(trx, id, 'global', everywhere(global));
+          await setRoles(trx, id, 'host', onHosts(limited));
+          await setRoles(trx, id, 'instance', onInstances(single));
         }
         await access.assertOwnerRemains(trx);
         await audit.record(trx, {
@@ -167,6 +210,12 @@ export function userRoutes(app: App, context: Context): void {
           details: {
             ...(disabled === undefined ? {} : { disabled }),
             ...(roleIds === undefined ? {} : { rolesBefore: before.roleIds, rolesAfter: roleIds }),
+            ...(hostRoles === undefined
+              ? {}
+              : { hostRolesBefore: before.hostRoles, hostRolesAfter: hostRoles }),
+            ...(instanceRoles === undefined
+              ? {}
+              : { instanceRolesBefore: before.instanceRoles, instanceRolesAfter: instanceRoles }),
           },
         });
         return getUser(trx, id);

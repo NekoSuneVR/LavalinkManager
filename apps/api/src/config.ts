@@ -11,6 +11,11 @@ const environmentSchema = z.object({
   LM_DATABASE_URL: z.string().min(1).default('./data/manager.db'),
   LM_MASTER_KEY: z.string().optional(),
   LM_MASTER_KEY_FILE: z.string().min(1).default('./data/keys/master.key'),
+  LM_ARTIFACT_FOLDER: z.string().min(1).default('./data/artifacts'),
+  LM_VERSION_CHECKS: z.enum(['on', 'off']).default('on'),
+  LM_AGENT_URLS: z.string().default(''),
+  LM_AGENT_IMAGE: z.string().min(1).default('lavalink-manager-agent:local'),
+  LM_LOCAL_AGENT_TOKEN_FILE: z.string().min(1).optional(),
   LM_TRUST_PROXY: z.string().default('loopback'),
   LM_LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error']).default('info'),
 });
@@ -20,7 +25,17 @@ export interface Config {
   readonly port: number;
   /** Origin that browsers use, without a trailing slash. */
   readonly publicUrl: string;
+  /** Origins under which agents may reach this manager. An agent signs the one that it uses. */
+  readonly agentUrls: readonly string[];
+  /** Shown in the install instructions. */
+  readonly agentImage: string;
+  /** Where to leave a token for the agent on this server. */
+  readonly localAgentTokenFile: string | undefined;
   readonly databaseUrl: string;
+  /** Uploaded JAR files. */
+  readonly artifactFolder: string;
+  /** Whether to look for new versions without being asked. */
+  readonly versionChecks: boolean;
   readonly masterKey: string | undefined;
   readonly masterKeyFile: string;
   readonly trustProxy: string[] | false;
@@ -31,11 +46,31 @@ export function loadConfig(environment: NodeJS.ProcessEnv): Config {
   const parsed = environmentSchema.safeParse(environment);
   if (!parsed.success) throw new Error(`Invalid configuration:\n${z.prettifyError(parsed.error)}`);
   const env = parsed.data;
+  const publicUrl = new URL(env.LM_PUBLIC_URL).origin;
+  const extraUrls = env.LM_AGENT_URLS.split(',')
+    .map((url) => url.trim())
+    .filter((url) => url !== '');
+  for (const url of extraUrls) {
+    if (!/^https?:\/\//.test(url) || !URL.canParse(url)) {
+      throw new Error(`Invalid configuration:\nLM_AGENT_URLS contains ${url}, which is no address`);
+    }
+  }
   return {
     host: env.LM_HOST,
     port: env.LM_PORT,
-    publicUrl: new URL(env.LM_PUBLIC_URL).origin,
+    publicUrl,
+    agentUrls: [
+      publicUrl,
+      // For an agent on the same server.
+      `http://127.0.0.1:${env.LM_PORT}`,
+      `http://localhost:${env.LM_PORT}`,
+      ...extraUrls.map((url) => new URL(url).origin),
+    ],
+    agentImage: env.LM_AGENT_IMAGE,
+    localAgentTokenFile: env.LM_LOCAL_AGENT_TOKEN_FILE,
     databaseUrl: env.LM_DATABASE_URL,
+    artifactFolder: env.LM_ARTIFACT_FOLDER,
+    versionChecks: env.LM_VERSION_CHECKS === 'on',
     masterKey: env.LM_MASTER_KEY,
     masterKeyFile: env.LM_MASTER_KEY_FILE,
     trustProxy:

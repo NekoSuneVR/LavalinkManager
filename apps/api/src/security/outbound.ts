@@ -1,5 +1,5 @@
 import { lookup as dnsLookup } from 'node:dns';
-import { request as httpRequest } from 'node:http';
+import { type IncomingMessage, request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
 
@@ -69,7 +69,7 @@ const publicLookup: LookupFunction = (hostname, options, callback) => {
 };
 
 export interface OutboundOptions {
-  readonly method?: 'GET' | 'POST';
+  readonly method?: 'GET' | 'HEAD' | 'POST';
   readonly headers?: Record<string, string>;
   readonly body?: string;
   readonly timeoutMs?: number;
@@ -85,14 +85,28 @@ export interface OutboundResponse {
   readonly body: Buffer;
 }
 
-function send(url: URL, options: OutboundOptions): Promise<OutboundResponse> {
+async function collect(response: IncomingMessage, maxBytes: number): Promise<OutboundResponse> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of response as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > maxBytes) throw new Error('Response is too large');
+    chunks.push(chunk);
+  }
+  return {
+    status: response.statusCode ?? 0,
+    headers: response.headers,
+    body: Buffer.concat(chunks),
+  };
+}
+
+function send(url: URL, options: OutboundOptions): Promise<IncomingMessage> {
   const allowPrivate = options.allowedPrivateHosts?.includes(url.host) ?? false;
   const hostname = url.hostname.replace(/^\[|\]$/g, '');
   // Node skips the lookup function for literal addresses.
   if (!allowPrivate && isIP(hostname) !== 0 && !isPublicAddress(hostname)) {
     return Promise.reject(badRequest('blocked_address', 'Private addresses are not allowed'));
   }
-  const maxBytes = options.maxBytes ?? 5 * 1024 * 1024;
   const request = url.protocol === 'https:' ? httpsRequest : httpRequest;
   return new Promise((resolve, reject) => {
     const outgoing = request(
@@ -103,23 +117,7 @@ function send(url: URL, options: OutboundOptions): Promise<OutboundResponse> {
         signal: AbortSignal.timeout(options.timeoutMs ?? 15_000),
         ...(allowPrivate ? {} : { lookup: publicLookup }),
       },
-      (response) => {
-        const chunks: Buffer[] = [];
-        let size = 0;
-        response.on('data', (chunk: Buffer) => {
-          size += chunk.length;
-          if (size > maxBytes) response.destroy(new Error('Response is too large'));
-          else chunks.push(chunk);
-        });
-        response.on('error', reject);
-        response.on('end', () => {
-          resolve({
-            status: response.statusCode ?? 0,
-            headers: response.headers,
-            body: Buffer.concat(chunks),
-          });
-        });
-      },
+      resolve,
     );
     outgoing.on('error', reject);
     outgoing.end(options.body);
@@ -131,6 +129,15 @@ export async function fetchOutbound(
   address: string | URL,
   options: OutboundOptions = {},
 ): Promise<OutboundResponse> {
+  const response = await openOutbound(address, options);
+  return collect(response, options.maxBytes ?? 5 * 1024 * 1024);
+}
+
+/** The same for large files. The caller has to read the answer to its end, and limit its size. */
+export async function openOutbound(
+  address: string | URL,
+  options: OutboundOptions = {},
+): Promise<IncomingMessage> {
   let url = new URL(address);
   let current = options;
   for (let redirects = 0; ; redirects += 1) {
@@ -141,10 +148,10 @@ export async function fetchOutbound(
       throw badRequest('blocked_address', 'Addresses must not contain credentials');
     }
     const response = await send(url, current);
-    const location = response.headers.location;
-    if (response.status < 300 || response.status >= 400 || typeof location !== 'string') {
-      return response;
-    }
+    const { location } = response.headers;
+    const status = response.statusCode ?? 0;
+    if (status < 300 || status >= 400 || location === undefined) return response;
+    response.destroy();
     if (redirects >= (options.maxRedirects ?? 3)) throw new Error('Too many redirects');
     const next = new URL(location, url);
     // Never repeat a body, or send credentials to a different site.

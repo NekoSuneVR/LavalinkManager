@@ -2,6 +2,8 @@ import {
   type Channel,
   channelPermissions,
   clientMessageSchema,
+  type HostEvent,
+  type InstanceEvent,
   type Job,
   type ServerMessage,
 } from '@lavalink-manager/shared';
@@ -9,13 +11,19 @@ import {
 import type { App } from '../app.js';
 import type { Context } from '../context.js';
 import { cookiesFor, principalOf } from '../plugins/auth.js';
-import { can, type Principal } from '../services/access.js';
+import { can, canAnywhere, type Principal } from '../services/access.js';
 
 const CHECK_MS = 30_000;
 /** A client this far behind is disconnected, so that it cannot fill the server's memory. */
 const MAX_BUFFERED_BYTES = 1024 * 1024;
 const CLOSE_SIGNED_OUT = 4401;
 const CLOSE_TOO_SLOW = 4408;
+const CLOSE_TOO_LARGE = 1009;
+const MAX_MESSAGE_BYTES = 16 * 1024;
+
+/** Events of hosts and instances are checked one by one, so one of them is enough to follow. */
+const canFollow = (principal: Principal, channel: Channel) =>
+  (channel === 'jobs' ? can : canAnywhere)(principal, channelPermissions[channel]);
 
 export function realtimeRoutes(app: App, context: Context): void {
   const { events, sessions } = context;
@@ -56,7 +64,7 @@ export function realtimeRoutes(app: App, context: Context): void {
         }
         principal = current;
         for (const channel of channels) {
-          if (can(principal, channelPermissions[channel])) continue;
+          if (canFollow(principal, channel)) continue;
           channels.delete(channel);
           send({ type: 'unsubscribed', channel });
         }
@@ -80,7 +88,20 @@ export function realtimeRoutes(app: App, context: Context): void {
       const onJob = (data: Job) => {
         if (channels.has('jobs')) send({ type: 'event', channel: 'jobs', data });
       };
+      const onHost = (data: HostEvent) => {
+        if (channels.has('hosts') && can(principal, 'hosts.read', { hostId: data.id })) {
+          send({ type: 'event', channel: 'hosts', data });
+        }
+      };
+      const onInstance = (data: InstanceEvent) => {
+        const ref = { hostId: data.hostId, instanceId: data.id };
+        if (channels.has('instances') && can(principal, 'instances.read', ref)) {
+          send({ type: 'event', channel: 'instances', data });
+        }
+      };
       events.on('job', onJob);
+      events.on('host', onHost);
+      events.on('instance', onInstance);
       events.on('accessChanged', runRecheck);
 
       socket.on('pong', () => {
@@ -89,12 +110,18 @@ export function realtimeRoutes(app: App, context: Context): void {
       socket.on('close', () => {
         clearInterval(timer);
         events.off('job', onJob);
+        events.off('host', onHost);
+        events.off('instance', onInstance);
         events.off('accessChanged', runRecheck);
       });
       socket.on('error', (error: Error) => {
         context.logger.debug({ err: error }, 'Live connection error');
       });
       socket.on('message', (raw: Buffer) => {
+        if (raw.length > MAX_MESSAGE_BYTES) {
+          socket.close(CLOSE_TOO_LARGE, 'Too large');
+          return;
+        }
         let json: unknown;
         try {
           json = JSON.parse(raw.toString());
@@ -110,7 +137,7 @@ export function realtimeRoutes(app: App, context: Context): void {
         if (type === 'unsubscribe') {
           channels.delete(channel);
           send({ type: 'unsubscribed', channel });
-        } else if (can(principal, channelPermissions[channel])) {
+        } else if (canFollow(principal, channel)) {
           channels.add(channel);
           send({ type: 'subscribed', channel });
         } else {

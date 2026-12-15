@@ -2,15 +2,25 @@
 
 import type { AuditEntry, Job } from '@lavalink-manager/shared';
 import { type UseInfiniteQueryResult, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { ArrowRight, CircleCheck, ListChecks, ScrollText, TriangleAlert } from 'lucide-react';
+import {
+  ArrowRight,
+  AudioLines,
+  CircleCheck,
+  ListChecks,
+  ScrollText,
+  Server,
+  TriangleAlert,
+} from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { auditActor, auditText } from '@/components/parts/audit-text';
+import { HostState } from '@/components/parts/host-text';
+import { InstanceState } from '@/components/parts/instance-text';
 import { JobState, jobTitle } from '@/components/parts/job-text';
-import { Empty, Failure, Loading } from '@/components/ui/data';
+import { Empty, Failure, Loaded, Loading } from '@/components/ui/data';
 import { PageHeader, Section, Time } from '@/components/ui/display';
-import { useLiveJobs } from '@/lib/live';
+import { useLive } from '@/lib/live';
 import { auditQuery, jobsQuery, queries, useCan, useMe } from '@/lib/queries';
 
 const MoreLink = ({ href, children }: { readonly href: string; readonly children: ReactNode }) => (
@@ -51,7 +61,6 @@ function Recent<T extends { id: string }>({
 }
 
 function RecentJobs() {
-  useLiveJobs();
   const query = useInfiniteQuery(jobsQuery({}));
   return (
     <Section flush title="Recent jobs" action={<MoreLink href="/jobs">All jobs</MoreLink>}>
@@ -100,6 +109,65 @@ function RecentActivity() {
   );
 }
 
+function HostOverview() {
+  const hosts = useQuery(queries.hosts);
+  return (
+    <Section flush title="Docker hosts" action={<MoreLink href="/hosts">All hosts</MoreLink>}>
+      <Loaded query={hosts}>
+        {(items) =>
+          items.length === 0 ? (
+            <Empty icon={Server} title="No hosts yet">
+              Add the servers that should run Lavalink.
+            </Empty>
+          ) : (
+            <ul className="divide-y">
+              {items.slice(0, 6).map((host) => (
+                <li key={host.id} className="flex items-center justify-between gap-4 px-5 py-3">
+                  <Link href={`/hosts/${host.id}`} className="min-w-0 truncate hover:underline">
+                    {host.name}
+                  </Link>
+                  <HostState state={host.state} />
+                </li>
+              ))}
+            </ul>
+          )
+        }
+      </Loaded>
+    </Section>
+  );
+}
+
+function InstanceOverview() {
+  const instances = useQuery(queries.instances);
+  return (
+    <Section flush title="Instances" action={<MoreLink href="/instances">All instances</MoreLink>}>
+      <Loaded query={instances}>
+        {(items) =>
+          items.length === 0 ? (
+            <Empty icon={AudioLines} title="No instances yet">
+              Your Lavalink servers appear here.
+            </Empty>
+          ) : (
+            <ul className="divide-y">
+              {items.slice(0, 6).map((instance) => (
+                <li key={instance.id} className="flex items-center justify-between gap-4 px-5 py-3">
+                  <Link
+                    href={`/instances/${instance.id}`}
+                    className="min-w-0 truncate hover:underline"
+                  >
+                    {instance.name}
+                  </Link>
+                  <InstanceState instance={instance} />
+                </li>
+              ))}
+            </ul>
+          )
+        }
+      </Loaded>
+    </Section>
+  );
+}
+
 interface Concern {
   readonly text: string;
   readonly href: string;
@@ -110,9 +178,26 @@ function Attention() {
   const me = useMe();
   const can = useCan();
   const system = useQuery({ ...queries.system, enabled: can('system.read') });
+  const hosts = useQuery({ ...queries.hosts, enabled: can('hosts.read', 'any') });
+  const instances = useQuery({ ...queries.instances, enabled: can('instances.read', 'any') });
+  const offline = hosts.data?.filter((host) => host.state === 'offline') ?? [];
   const old = system.data?.encryption.secretsOnOldKeys ?? 0;
 
-  const concerns: Concern[] = [];
+  const concerns: Concern[] = offline.map((host) => ({
+    text: `The agent on ${host.name} is not connected.`,
+    href: `/hosts/${host.id}`,
+    action: 'Open host',
+  }));
+  for (const { id, name, state, activity, problem } of instances.data ?? []) {
+    if (activity) continue;
+    const texts: Partial<Record<typeof state, string>> = {
+      failed: `${name} stopped by itself.`,
+      restarting: `${name} keeps restarting.`,
+      missing: `The container of ${name} is gone.`,
+    };
+    const text = texts[state] ?? (problem && `The last action for ${name} failed.`);
+    if (text) concerns.push({ text, href: `/instances/${id}`, action: 'Open instance' });
+  }
   if (!me.twoFactorEnabled && me.hasPassword) {
     concerns.push({
       text: 'Your account is protected by a password only. Add two-factor authentication.',
@@ -161,10 +246,15 @@ function Attention() {
 
 export function Overview() {
   const can = useCan();
+  useLive('hosts', 'instances', 'jobs');
   return (
     <>
       <PageHeader title="Overview" />
       <Attention />
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
+        {can('instances.read', 'any') && <InstanceOverview />}
+        {can('hosts.read', 'any') && <HostOverview />}
+      </div>
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
         {can('audit.read') && <RecentActivity />}
         {can('jobs.read') && <RecentJobs />}

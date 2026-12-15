@@ -1,0 +1,15 @@
+**/node_modules
+**/dist
+**/.next
+**/*.log
+**/.env*
+**/*.key
+**/*.pem
+**/*.db*
+**/data
+.git
+.claude
+backups
+docs
+e2e
+test-results

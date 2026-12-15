@@ -10,7 +10,9 @@
 | Docker      | Remote server   | Agent, images and real Lavalink containers                            |
 | External    | By hand, opt-in | Real YouTube, Spotify and similar accounts                            |
 
-Agent and Docker tests follow in Phase 2. GitHub, Maven, Discord and other upstream services are replaced by recorded responses, so tests do not break when a website does.
+The fake Docker Engine in [`fake-docker.ts`](../apps/agent/test/fake-docker.ts) follows the API 1.44 reference. On 2026-12-15 every request of the agent was also compared with the official definitions of API 1.44 and the newest version. That does not prove that it works on a real engine, so never tick a Docker item because of it.
+
+GitHub, Maven, Discord and other upstream services are replaced by recorded responses, so tests do not break when a website does.
 
 ```sh
 pnpm check       # everything CI runs, except shellcheck
@@ -60,16 +62,29 @@ If the key has a passphrase, load it into `ssh-agent` first, because the scripts
 
 ### Commands
 
-| Command              | Effect                                                                   |
-| -------------------- | ------------------------------------------------------------------------ |
-| `pnpm remote check`  | Read-only. Shows the system, Docker version and existing containers.     |
-| `pnpm remote deploy` | Starts one Lavalink node on `127.0.0.1:23330`, limited to 1 CPU and 1 GB |
-| `pnpm remote test`   | Waits until it is ready, then checks the API and password                |
-| `pnpm remote clean`  | Removes only resources labelled `lavalink-manager.test=true`             |
+| Command              | Effect                                                                                                                                                                      |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm remote check`  | Read-only. Shows the system, Docker version and existing containers.                                                                                                        |
+| `pnpm remote deploy` | Starts one Lavalink node on `127.0.0.1:23330`, limited to 1 CPU and 1 GB                                                                                                    |
+| `pnpm remote test`   | Waits until it is ready, then checks the API and password                                                                                                                   |
+| `pnpm remote agent`  | Runs every operation of the agent on the real engine, with a container of its own, then removes it all. Needs port 23331 and 1.5 GB of free memory. Run `pnpm build` first. |
+| `pnpm remote clean`  | Removes only resources labelled `lavalink-manager.test=true`                                                                                                                |
 
 Run `check` first, and confirm it is the right server before `deploy`. Add `--print` to any command to see the script without connecting.
 
-For now these commands only prove that the server can run Lavalink. From Phase 2 they will also deploy the agent and manager.
+`agent` downloads the Lavalink image if it is missing and removes it again, so an image from `deploy` stays. It also downloads `node:24-alpine`, which stays.
+
+The same test runs in CI on the Docker Engine of the GitHub runner.
+
+### Agent and manager together
+
+To try a real agent with the manager on the PC, forward a port through SSH and leave the connection open:
+
+```sh
+ssh -R 127.0.0.1:4000:127.0.0.1:4000 lavalink-test
+```
+
+The agent on the server can then use `LM_MANAGER_URL=http://127.0.0.1:4000`. Add `--label lavalink-manager.test=true` to its `docker run` command, so that `pnpm remote clean` removes it.
 
 ### Tests that need a disposable server
 

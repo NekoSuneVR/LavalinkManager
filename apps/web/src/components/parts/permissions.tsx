@@ -18,11 +18,10 @@ interface Group {
 const groups: readonly Group[] = [
   { title: 'System', areas: ['system', 'encryption', 'jobs', 'audit'] },
   { title: 'Access', areas: ['users', 'owners', 'roles', 'api-keys', 'secrets'] },
-  {
-    title: 'Lavalink',
-    later: true,
-    areas: ['hosts', 'instances', 'network', 'plugins', 'sources', 'updates'],
-  },
+  { title: 'Docker hosts', areas: ['hosts'] },
+  { title: 'Versions and updates', areas: ['distributions', 'updates'] },
+  { title: 'Lavalink', areas: ['instances', 'network'] },
+  { title: 'Plugins and sources', later: true, areas: ['plugins', 'sources'] },
   { title: 'Operations', later: true, areas: ['monitoring', 'backups', 'notifications'] },
 ];
 

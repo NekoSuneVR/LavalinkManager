@@ -19,6 +19,7 @@
     "@fastify/websocket": "11.3.8",
     "@lavalink-manager/crypto": "workspace:*",
     "@lavalink-manager/db": "workspace:*",
+    "@lavalink-manager/lavalink": "workspace:*",
     "@lavalink-manager/shared": "workspace:*",
     "croner": "11.1.0",
     "fastify": "5.12.9",

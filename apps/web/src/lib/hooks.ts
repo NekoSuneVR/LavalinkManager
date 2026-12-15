@@ -75,6 +75,20 @@ export function useForm<T extends z.ZodType>(
   return { errors, message, pending: isPending, submit };
 }
 
+/** Follows a value after it stayed the same for a moment, so that not each key press counts. */
+export function useSettled<T>(value: T, delayMs = 400): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSettled(value);
+    }, delayMs);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [value, delayMs]);
+  return settled;
+}
+
 /** The current time, updated often enough for "2 minutes ago". */
 export function useNow(intervalMs = 20_000): number {
   const [now, setNow] = useState(() => Date.now());

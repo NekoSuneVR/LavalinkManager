@@ -13,6 +13,13 @@ import type { Events } from '../events.js';
 /** Throw to fail a job at once, because trying again cannot help. */
 export class PermanentJobError extends Error {}
 
+/** Reason of the signal when a person cancelled the job. Only then should it undo its work. */
+export class JobCancelled extends Error {
+  constructor() {
+    super('Cancelled');
+  }
+}
+
 export interface JobContext {
   readonly jobId: string;
   /** Aborted when the job is cancelled, the manager stops, or the lease is lost. */
@@ -142,6 +149,18 @@ export class Jobs {
     return { items, nextCursor: rows.length > limit ? (items.at(-1)?.id ?? null) : null };
   }
 
+  /** The latest jobs about one thing, newest first. */
+  async ofResource(resource: string, limit: number): Promise<Job[]> {
+    const rows = await this.db
+      .selectFrom('jobs')
+      .selectAll()
+      .where('resource', '=', resource)
+      .orderBy('id', 'desc')
+      .limit(limit)
+      .execute();
+    return rows.map(toJob);
+  }
+
   async get(id: string): Promise<Job> {
     const row = await this.db
       .selectFrom('jobs')
@@ -161,7 +180,7 @@ export class Jobs {
     const running = this.#running.get(id);
     if (running) {
       running.cancelled = true;
-      running.controller.abort(new Error('Cancelled'));
+      running.controller.abort(new JobCancelled());
       await running.done;
       return this.get(id);
     }

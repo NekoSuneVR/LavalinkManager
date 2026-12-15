@@ -246,6 +246,22 @@ export function authRoutes(app: App, context: Context, signInLimit: number): voi
         twoFactorEnabled: user.totp_enabled === 1,
         recoveryCodesLeft: codes.length,
         permissions: permissions.filter((permission) => can(principal, permission)),
+        hostPermissions: Object.fromEntries(
+          [
+            ...new Set(principal.grants.filter((g) => g.scope === 'host').map((g) => g.scopeId)),
+          ].map((hostId) => [hostId, permissions.filter((p) => can(principal, p, { hostId }))]),
+        ),
+        // Only what was given for the instance itself. Rights on its host are listed above.
+        instancePermissions: Object.fromEntries(
+          [
+            ...new Set(
+              principal.grants.filter((g) => g.scope === 'instance').map((g) => g.scopeId),
+            ),
+          ].map((instanceId) => [
+            instanceId,
+            permissions.filter((p) => can(principal, p, { instanceId })),
+          ]),
+        ),
       };
     },
   );

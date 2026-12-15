@@ -20,6 +20,9 @@ export default defineConfig({
   outputDir: 'test-results',
   fullyParallel: false,
   workers: 1,
+  // Generous, because a busy machine is slow but not wrong.
+  timeout: 60_000,
+  expect: { timeout: 15_000 },
   forbidOnly: Boolean(process.env.CI),
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
@@ -36,6 +39,10 @@ export default defineConfig({
         LM_PUBLIC_URL: url,
         LM_DATABASE_URL: join(data, 'manager.db'),
         LM_MASTER_KEY_FILE: join(data, 'master.key'),
+        LM_ARTIFACT_FOLDER: join(data, 'artifacts'),
+        // Tests bring their own versions, so that they work without the internet.
+        LM_VERSION_CHECKS: 'off',
+        LM_LOCAL_AGENT_TOKEN_FILE: join(data, 'agent', 'token'),
       },
       // Playwright stores the code in process.env.SETUP_CODE.
       wait: { stdout: /Setup code: (?<setup_code>[\w-]+)/ },

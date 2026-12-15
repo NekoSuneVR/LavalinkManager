@@ -221,7 +221,11 @@ describe('live updates', () => {
     expect(started.status).toBe(202);
     await waitFor(() =>
       messages.some(
-        (m) => m.type === 'event' && m.data.id === started.body.id && m.data.state === 'succeeded',
+        (m) =>
+          m.type === 'event' &&
+          m.channel === 'jobs' &&
+          m.data.id === started.body.id &&
+          m.data.state === 'succeeded',
       ),
     );
     socket.send('not json');

@@ -42,6 +42,34 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@24.19.5)(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
+  apps/agent:
+    dependencies:
+      '@lavalink-manager/crypto':
+        specifier: workspace:*
+        version: link:../../packages/crypto
+      '@lavalink-manager/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      pino:
+        specifier: 10.4.0
+        version: 10.4.0
+      ws:
+        specifier: 8.23.2
+        version: 8.23.2
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^24.19.5
+        version: 24.19.5
+      '@types/ws':
+        specifier: 8.18.2
+        version: 8.18.2
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
+
   apps/api:
     dependencies:
       '@fastify/cookie':
@@ -68,6 +96,9 @@ importers:
       '@lavalink-manager/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@lavalink-manager/lavalink':
+        specifier: workspace:*
+        version: link:../../packages/lavalink
       '@lavalink-manager/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -171,6 +202,10 @@ importers:
         version: 4.3.5
 
   packages/crypto:
+    dependencies:
+      pino:
+        specifier: 10.4.0
+        version: 10.4.0
     devDependencies:
       '@types/node':
         specifier: ^24.19.5
@@ -196,6 +231,9 @@ importers:
       semver:
         specifier: 7.8.6
         version: 7.8.6
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
       zod:
         specifier: 4.6.7
         version: 4.6.7

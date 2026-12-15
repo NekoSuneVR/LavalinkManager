@@ -6,11 +6,11 @@ Implementation checklist for Lavalink Manager. Rules and architecture are in [AG
 - `§N` is the section of the original specification.
 - Each feature includes its API, dashboard page, permission checks, audit entries and tests.
 
-**Current phase:** 2. Phase 1 works. Its items marked `[~]` wait for later phases, CI or real accounts
+**Current phase:** 4. Phases 1 to 3 are written. Items marked `[~]` wait for a real Docker Engine, CI or real accounts, unless they say something else
 
 ## Blockers
 
-- [!] Docker testing runs on a remote VPS, never on the development PC (owner's decision). Phase 2 onwards is blocked until SSH access to the VPS is set up. See "Remote Docker testing" in AGENT.md.
+- [!] Docker testing runs on a remote VPS, never on the development PC (owner's decision). Docker items cannot be finished until SSH access to the VPS is set up. See "Remote Docker testing" in AGENT.md.
 - [!] Real YouTube linking needs an authorised, non-primary Google account to verify.
 - [!] Spotify, Apple Music, Deezer, Tidal and similar sources need their own credentials to verify.
 - [!] ARM64 needs a real run on a Raspberry Pi 5 or ARM64 server. Emulated builds alone do not prove it.
@@ -69,7 +69,7 @@ Implementation checklist for Lavalink Manager. Rules and architecture are in [AG
 - [x] Password hashing, sessions, CSRF protection, security headers
 - [x] Two-factor authentication and recovery codes
 - [x] Roles: Owner, Administrator, Server Manager, Plugin Manager, Monitoring, Read-only
-- [~] Host-scoped and instance-scoped permissions. Storage and checks are done and tested. Choosing a scope in the dashboard and API follows once hosts (Phase 2) and instances (Phase 3) exist
+- [x] Host-scoped and instance-scoped permissions
 - [x] Scoped API keys
 - [~] OIDC and Discord sign-in. Tested against a simulated provider. Not tried with a real Zitadel or Discord application yet
 - [x] SSRF, path traversal and upload protection helpers (used from Phase 2 onwards)
@@ -89,17 +89,19 @@ Implementation checklist for Lavalink Manager. Rules and architecture are in [AG
 
 ## Phase 2: Agent and Docker hosts (§3, 20, 29, 37)
 
-- [ ] Agent protocol: outbound, encrypted, typed and versioned
-- [ ] One-time enrolment tokens and unique, revocable agent credentials
-- [ ] Heartbeat, reconnection and stale-state marking
-- [ ] Fixed operation allowlist, limited to labelled or imported resources
-- [ ] Container, network, volume and image operations
-- [ ] Host facts: OS, architecture, CPU, memory, storage, Docker version
-- [ ] Discover IPv4, IPv6, private, public and Tailscale addresses
-- [ ] Detect used ports, including those held by non-managed services
-- [ ] Local host registration through the same agent
-- [ ] Remote agent install instructions and packaged image
-- [ ] Pages: Docker Hosts, Remote Agents, Host Details
+Everything below works with a fake Docker Engine and a real agent process. `[~]` items still have to pass on a real one: run `pnpm remote agent` once the VPS is connected, or look at the `docker` job in CI.
+
+- [x] Agent protocol: outbound, encrypted, typed and versioned
+- [x] One-time enrolment tokens and unique, revocable agent credentials
+- [x] Heartbeat, reconnection and stale-state marking
+- [~] Fixed operation allowlist, limited to labelled resources. Importing existing containers follows in Phase 4
+- [~] Container, network, volume and image operations
+- [~] Host facts: OS, architecture, CPU, memory, storage, Docker version
+- [~] Discover IPv4, IPv6, private, public and Tailscale addresses. Needs a Linux host to confirm
+- [~] Detect used ports, including those held by non-managed services. Needs a Linux host to confirm
+- [x] Local host registration through the same agent
+- [~] Remote agent install instructions and packaged image. The Dockerfile has never been built, because that needs Docker. Publishing the image is Phase 14
+- [x] Pages: Docker Hosts, Remote Agents, Host Details
 
 **Done when:** local and remote hosts stay connected through restarts, and unrelated containers cannot be touched.
 
@@ -107,47 +109,50 @@ Implementation checklist for Lavalink Manager. Rules and architecture are in [AG
 
 ### Versions
 
-- [ ] Discover releases from GitHub and the container registry, with caching and rate-limit handling
-- [ ] Track release notes, channel, digest, Java and CPU architectures
-- [ ] Version adapters for v4 and legacy v3
-- [ ] Stable, beta, prerelease, nightly and pinned versions
-- [ ] Custom images, forks and JAR files
-- [ ] Mark obsolete versions, and those without DAVE support when the instance serves Discord
-- [ ] Store distribution and platforms on each instance, defaulting to official Lavalink and Discord
+- [x] Discover releases from GitHub and the container registry, with caching and rate-limit handling
+- [x] Track release notes, channel, digest, Java and CPU architectures
+- [~] Version adapters for v4 and legacy v3. API paths, Java and generation are done, and used to check running servers. Configuration differences follow in Phase 4
+- [x] Stable, beta, prerelease, nightly and pinned versions
+- [~] Custom images, forks and JAR files. They can be added, checked, chosen and run, tested with the fake engine only. Images that need a login are not supported
+- [x] Mark obsolete versions, and those without DAVE support when the instance serves Discord
+- [x] Store distribution and platforms on each instance, defaulting to official Lavalink and Discord
+
+Lifecycle and networking work with a fake Docker Engine and a real agent process. `[~]` without a reason means: still has to pass on a real one. How it works is in [docs/instances.md](docs/instances.md).
 
 ### Lifecycle
 
-- [ ] Create, start, stop, force stop, restart, rename, clone, delete
-- [ ] Rebuild, recreate, import and export
-- [ ] Maintenance mode, groups, labels and tags
-- [ ] CPU, memory, JVM, environment, restart policy and storage settings
-- [ ] Secure password generation
-- [ ] Warn when a request exceeds host resources
-- [ ] Refuse images for the wrong architecture
-- [ ] Beginner wizard and advanced mode
-- [ ] Independent operation locks
+- [~] Create, start, stop, force stop, restart, rename, clone, delete
+- [~] Rebuild, recreate, import and export. Import reads files that the manager exported. Adopting containers that already exist follows in Phase 4, because it must keep their `application.yml`
+- [x] Maintenance mode, groups, labels and tags
+- [~] CPU, memory, JVM, environment, restart policy and storage settings
+- [x] Secure password generation
+- [x] Warn when a request exceeds host resources
+- [x] Refuse images for the wrong architecture
+- [x] Beginner wizard and advanced mode
+- [x] Independent operation locks
 
 ### Networking
 
-- [ ] IP binding, with private as the default
-- [ ] Manual and automatic port allocation, ranges and reservations
-- [ ] Conflict detection covering IPv4/IPv6 wildcards, host networking and other services
-- [ ] Bridge, host and custom networks, static container IPs, aliases and DNS
-- [ ] Outbound IP and proxy settings where supported
-- [ ] Edit mappings after deployment, with safe recreation
-- [ ] Separate display of host, container, public, private, outbound, advertised and NAT addresses
-- [ ] Connectivity tests and firewall diagnostics
-- [ ] Explicit approval step before public exposure
+- [~] IP binding, with private as the default
+- [x] Manual and automatic port allocation, ranges and reservations
+- [~] Conflict detection covering IPv4/IPv6 wildcards, host networking and other services
+- [~] Bridge, host and custom networks, static container IPs, aliases and DNS
+- [~] Outbound IP and proxy settings where supported
+- [~] Edit mappings after deployment, with safe recreation
+- [~] Separate display of host, container, public, private, outbound, advertised and NAT addresses. All but the container's: only a fixed one is shown, and not the one that Docker chose
+- [~] Connectivity tests and firewall diagnostics. They test from the manager and the agent, and explain Docker's firewall rules. They do not read the rules of the host
+- [x] Explicit approval step before public exposure
 
 ### Pages
 
-- [ ] Instances, Create Instance, Instance Details (all 14 tabs by the end of Phase 10)
-- [ ] IP and Port Management, Network Management
+- [~] Instances, Create Instance, Instance Details (all 14 tabs by the end of Phase 10). Overview, Settings, Network and Activity exist. The others come with their features
+- [x] IP and Port Management, Network Management
 
 **Done when:** several instances run side by side, and changing one leaves the others running.
 
 ## Phase 4: Configuration and audio (§11, 19)
 
+- [ ] Adopt existing Lavalink containers that an administrator chooses, keeping their configuration
 - [ ] Visual editor and Monaco YAML editor with schema support
 - [ ] Version-specific validation and templates
 - [ ] Keep unknown keys, comments where possible, and custom values

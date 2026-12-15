@@ -40,9 +40,10 @@ export default tseslint.config(
   },
   {
     // Response bodies are `any` in API tests. The assertions themselves check their shape.
-    files: ['apps/api/test/**/*.ts'],
+    files: ['apps/{api,agent}/test/**/*.ts'],
     rules: {
       '@typescript-eslint/no-unsafe-assignment': 'off',
+      '@typescript-eslint/no-unsafe-call': 'off',
       '@typescript-eslint/no-unsafe-member-access': 'off',
     },
   },

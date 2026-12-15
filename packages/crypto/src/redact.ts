@@ -6,11 +6,11 @@ const camelSensitive =
   /(Password|Secret|Token|ApiKey|PrivateKey|MasterKey|Cookie|Arl|SpDc|DecryptionKey)$/;
 
 const patterns: [RegExp, string][] = [
-  // Google refresh and access tokens, Discord webhooks, our own API keys and JWTs.
+  // Google refresh and access tokens, Discord webhooks, our own API keys and agent tokens, and JWTs.
   [/\b1\/\/[\w-]{20,}/g, MASK],
   [/\bya29\.[\w.-]+/g, MASK],
   [/(\/api(?:\/v\d+)?\/webhooks\/\d+\/)[\w-]+/g, `$1${MASK}`],
-  [/\blmk_[\w-]+/g, MASK],
+  [/\blm[ke]_[\w-]+/g, MASK],
   [/\beyJ[\w-]+\.[\w-]+\.[\w-]*/g, MASK],
   [/(\/youtube\/oauth\/(?:vr\/)?)[^\s/?#"]+/g, `$1${MASK}`],
   [/\b(Bearer|Basic)\s+[\w.~+/=-]+/gi, `$1 ${MASK}`],

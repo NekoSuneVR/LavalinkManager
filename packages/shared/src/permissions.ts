@@ -18,6 +18,7 @@ export const permissionDescriptions = {
   'instances.read': 'View Lavalink instances',
   'instances.operate': 'Start, stop and restart instances',
   'instances.manage': 'Create, configure and delete instances',
+  'distributions.manage': 'Add forks, custom images, server JAR files and voice platforms',
   'network.manage': 'Change addresses, ports and networks',
   'plugins.read': 'View plugins',
   'plugins.manage': 'Install, update and remove plugins',
@@ -127,6 +128,10 @@ export interface ResourceRef {
   readonly hostId?: string;
   readonly instanceId?: string;
 }
+
+/** True if it is held for at least one host or instance. Check each item again when listing. */
+export const isAllowedAnywhere = (grants: readonly Grant[], permission: Permission): boolean =>
+  grants.some((grant) => grant.permission === permission);
 
 /**
  * Without a resource, only a global grant is enough. An instance should be passed with its host,

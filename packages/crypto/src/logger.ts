@@ -1,5 +1,6 @@
-import type { Redactor } from '@lavalink-manager/crypto';
 import { type DestinationStream, type Logger, pino } from 'pino';
+
+import type { Redactor } from './redact.js';
 
 /** Every object and message is redacted before it is written. */
 export function createLogger(

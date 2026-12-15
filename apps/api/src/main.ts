@@ -1,9 +1,8 @@
-import { Redactor } from '@lavalink-manager/crypto';
+import { createLogger, Redactor } from '@lavalink-manager/crypto';
 import { openDatabase } from '@lavalink-manager/db';
 
 import { buildApp } from './app.js';
 import { loadConfig, loadMasterKeys } from './config.js';
-import { createLogger } from './logger.js';
 import { prepareSetup } from './routes/setup.js';
 
 const config = loadConfig(process.env);
@@ -32,6 +31,9 @@ try {
     redactor,
   });
   await context.jobs.schedule('system.prune', 'system.prune', '30 3 * * *');
+  await context.versionChecks.schedule(context.jobs, config.versionChecks);
+  const { localAgentTokenFile } = config;
+  if (localAgentTokenFile) await context.hosts.offerLocalToken(localAgentTokenFile);
   const setupCode = await prepareSetup(context);
 
   let stopping = false;

@@ -36,6 +36,12 @@ export function duration(ms: number): string {
     .join(' ');
 }
 
+/** For example "512 MB" or "7.8 GB". */
+export function fileSize(bytes: number): string {
+  const gigabytes = bytes / 1024 ** 3;
+  return gigabytes < 1 ? megabytes(bytes) : `${gigabytes.toFixed(gigabytes < 100 ? 1 : 0)} GB`;
+}
+
 export const megabytes = (bytes: number): string => `${Math.round(bytes / 1024 / 1024)} MB`;
 
 /** A short name for a browser, such as "Firefox on Windows". */

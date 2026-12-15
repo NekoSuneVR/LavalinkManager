@@ -1,6 +1,6 @@
 # Architecture
 
-The dashboard, API, jobs and adapters are built. The agent, its protocol and the updater are the design for later phases in [TODO.md](../TODO.md).
+The dashboard, API, jobs, adapters and agent are built. The updater, and parts marked as planned, are the design for later phases in [TODO.md](../TODO.md).
 
 ## Components
 
@@ -34,84 +34,97 @@ Agents connect out to the API, so managed hosts need no inbound ports.
 
 1. An administrator registers a host. The API creates a single-use token that expires after 15 minutes, and stores only its hash.
 2. The agent generates an Ed25519 key pair. The private key never leaves the host.
-3. The agent sends the token and public key to `POST /agent/v1/enrol` and receives its agent ID.
-4. The API marks the token as used and records the public key.
+3. The agent saves the key, then sends the token and public key to `POST /agent/v1/enrol`. It receives its agent ID and the manager's ID.
+4. The API marks the token as used and records the public key. The same key may ask again with the same token, in case the answer got lost.
+
+A host has one agent. A new agent takes the place of the earlier one, which is shut out.
+
+For the manager's own server, the API leaves a token in the file named by `LM_LOCAL_AGENT_TOKEN_FILE`. It renews the token until the local agent has used it.
 
 ### Connection
 
 1. The agent opens `wss://<manager>/agent/v1/connect`.
 2. The API sends a random challenge.
 3. The agent signs the challenge, its agent ID and the manager's address. Including the address stops a fake manager from relaying the signature to the real one.
-4. The API verifies the signature, and closes any older connection from that agent.
+4. The API verifies the signature and that the address is one of its own, and closes any older connection from that agent.
+5. The API sends `welcome`, and repeats commands that still wait for an answer.
 
-Remote agents refuse unencrypted connections. Only the local agent may use `ws://`, and only over the private Compose network.
+Agents refuse unencrypted connections, except to the same machine. `LM_ALLOW_HTTP` also allows them to private addresses, which is checked again for the address that DNS returns.
 
-Reconnection uses exponential backoff with jitter, up to 60 seconds. Both sides send a heartbeat every 15 seconds. After 45 seconds without one, the API marks the host offline and its last known state as stale.
+Reconnection uses exponential backoff with jitter, up to 60 seconds. The API sends a WebSocket ping every 15 seconds. A side that hears nothing for 45 seconds ends the connection. The API then shows the host as offline, with the time of its last report.
 
 ### Messages
 
-Messages are JSON, validated with shared Zod schemas on both sides. Unknown types and oversized messages are rejected.
+Messages are JSON, validated with the schemas in [`agent.ts`](../packages/shared/src/agent.ts) on both sides. Messages that are unknown or not valid are ignored, and more than 1 MiB ends the connection.
 
 ```jsonc
 {
   "v": 1, // protocol version
-  "id": "0193c7…", // unique message ID
   "type": "command",
-  "replyTo": null,
   "payload": {},
 }
 ```
 
-| Direction    | Types                                                                                 |
-| ------------ | ------------------------------------------------------------------------------------- |
-| API to agent | `challenge`, `welcome`, `command`, `cancel`, `subscribe`, `unsubscribe`               |
-| Agent to API | `authenticate`, `hello`, `accepted`, `progress`, `result`, `event`, `logs`, `metrics` |
-| Both         | `ping`, `pong`                                                                        |
+| Direction    | Types                                          |
+| ------------ | ---------------------------------------------- |
+| API to agent | `challenge`, `welcome`, `command`, `cancel`    |
+| Agent to API | `authenticate`, `report`, `progress`, `result` |
 
-`hello` carries the agent version, supported protocol versions and host facts. The API supports the current and previous protocol version, so agents can be updated after the API.
+`authenticate` carries the agent version and the protocol versions it knows. The API supports the current and previous protocol version, so agents can be updated after the API.
+
+`report` describes the host: system, processor, memory, storage, Docker, addresses and ports in use. It is sent after connecting, every 30 seconds and on request.
+
+Streams of logs and metrics are planned.
 
 ### Commands
 
-Each command names one operation from a fixed list. There is no raw Docker passthrough.
+Each command names one operation from a fixed list in [`operations.ts`](../packages/shared/src/operations.ts). There is no raw Docker passthrough.
 
-| Group    | Operations                                                                   |
-| -------- | ---------------------------------------------------------------------------- |
-| Instance | `create`, `start`, `stop`, `kill`, `restart`, `replace`, `remove`, `inspect` |
-| Image    | `pull`, `inspect`, `remove`                                                  |
-| Network  | `create`, `remove`, `list`                                                   |
-| Volume   | `create`, `remove`, `export`, `import`                                       |
-| Files    | `readConfig`, `stagePlugin`                                                  |
-| Host     | `facts`, `addresses`, `ports`, `probe`                                       |
-| Adoption | `listUnmanaged`, `adopt`                                                     |
+| Group     | Operations                                                                 |
+| --------- | -------------------------------------------------------------------------- |
+| Host      | `host.report`, `resources.list`, `port.check`                              |
+| Image     | `resolve`, `pull`, `remove`                                                |
+| Container | `create`, `write`, `inspect`, `start`, `stop`, `restart`, `kill`, `remove` |
+| Lavalink  | `check`                                                                    |
+| Network   | `create`, `remove`                                                         |
+| Volume    | `create`, `remove`                                                         |
+| Planned   | Reading files and logs, adopting containers, volume export                 |
 
-- The agent builds the Docker request itself from typed fields. Privileged mode, host paths outside its data folder, added capabilities, host PID and device access cannot be expressed.
-- Before acting on a resource, the agent checks for the label `lavalink-manager.managed=true` and a matching manager ID. Docker cannot add labels to an existing container, so `adopt` recreates it after explicit approval.
-- Every command has an operation ID and a deadline. The agent writes the ID to a local journal before acting, so a repeated command returns the earlier result instead of running twice.
-- After reconnecting, the agent reports unfinished journal entries, and the API decides whether to continue or roll back.
+- The agent builds the Docker request itself from typed fields. Privileged mode, host paths, added capabilities, host PID and device access cannot be expressed.
+- Before acting on a resource, the agent checks for the label `lavalink-manager.managed=true` and a matching manager ID. Docker cannot add labels to an existing container, so adopting one will recreate it after explicit approval.
+- Containers, networks and images are named by their full ID, because a name can be reused. Images are downloaded by digest, and only images that the agent downloaded itself can be removed.
+- Every command has an operation ID and a time limit. The agent saves the result before sending it, without the input. A repeated command returns that result instead of running twice.
+- Everything that is created carries the operation ID as a label. If the agent stops before it could save the result, the repeated command finds what was created.
+- An operation goes on while the connection is lost. Code in the API that calls `agents.run` simply gets the answer later. After a restart of the API, the job repeats its step with the same operation ID.
 
 ## Applying changes safely
 
-Docker settings, configuration and version changes all use one operation, `replace`. It never edits a working container.
+Docker settings and version changes all replace the container. A working container is never edited. [`lifecycle.ts`](../apps/api/src/services/lifecycle.ts) does this as a job with steps that can go on after a crash ([decision 11](decisions/0011-saved-and-running-settings.md)). Plugins follow the same way in Phase 5.
 
 1. Pull the image by digest and check its architecture.
 2. Create a new container from the new settings, without starting it.
-3. Copy `application.yml` and the plugin JARs into it through the Docker archive API, owned by the image's own user and group.
+3. Copy `application.yml`, and the server if it is a JAR file, into it through the Docker archive API, owned by the image's own user and group.
 4. Stop the old container and keep it. Both cannot hold the same port, so a short interruption is unavoidable.
-5. Start the new container and run health checks.
-6. On success, remove the old container once the rollback period ends. On failure, remove the new one and start the old one again.
+5. Start the new container and ask Lavalink whether it works.
+6. On success, remove the old container. On failure, or when somebody cancels, remove the new one and start the old one again.
+
+If the agent cannot reach the network of the container, as with rootless Docker, nobody can ask Lavalink. The container then counts as working while it keeps running, and the dashboard says that this was not verified.
 
 Because configuration lives in the container, the old container still has its own version, image and plugins. A half-written file can only affect a container that has not started.
 
-Logs are streamed to and stored by the manager, so they are not lost with the container.
+Planned: logs are streamed to and stored by the manager, so they are not lost with the container.
 
-**To confirm on the test server in Phase 3:** that Lavalink uses a JAR placed before startup, without downloading it again, when the same plugin is declared in `application.yml`.
+**To confirm on the test server in Phase 5:** that Lavalink uses a plugin JAR placed before startup, without downloading it again, when the same plugin is declared in `application.yml`.
 
 ## Adapters
 
 Implemented in [`packages/lavalink`](../packages/lavalink/src).
 
 - [`PlatformAdapter`](../packages/lavalink/src/platform.ts) covers one voice service: compatibility checks, sources to watch, required plugins, extra proxy routes and close codes. `discord` is built in. `createCustomPlatform` covers services we know nothing about, and always reports "unverified".
-- [`DistributionAdapter`](../packages/lavalink/src/distribution.ts) covers one server build: releases, image names, container users, Java version and the matching official Lavalink version. `officialLavalink` is built in.
+- [`DistributionAdapter`](../packages/lavalink/src/distribution.ts) covers one server build: releases, image names, container users, Java version and the matching official Lavalink version. `officialLavalink` is built in, and `createCustomDistribution` covers forks, images and JAR files that administrators add.
+- [`ServerAdapter`](../packages/lavalink/src/server.ts) covers what differs between Lavalink v4 and v3. Versions before 3.7 and after 4 have none, so the manager does not claim to know them.
+
+How versions are found and chosen is described in [Versions](versions.md).
 
 An instance stores one distribution ID and one or more platform IDs. The API calls `checkCompatibility` for each platform and shows the results separately.
 

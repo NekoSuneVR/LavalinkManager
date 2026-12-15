@@ -1,6 +1,6 @@
 # Database
 
-SQLite is the default. PostgreSQL is optional. Both use the same Kysely queries and run the same tests ([decision 3](decisions/0003-database.md)). The access, secrets and jobs tables exist, and their exact columns are in [`schema.ts`](../packages/db/src/schema.ts). The others are planned.
+SQLite is the default. PostgreSQL is optional. Both use the same Kysely queries and run the same tests ([decision 3](decisions/0003-database.md)). The access, hosts, versions, secrets and jobs tables exist, and those of instances, and their exact columns are in [`schema.ts`](../packages/db/src/schema.ts). The others are planned.
 
 ## Conventions
 
@@ -29,39 +29,45 @@ SQLite is the default. PostgreSQL is optional. Both use the same Kysely queries 
 | `api_keys`         | Hashed key, permissions, expiry                                      |
 | `audit_log`        | Append-only record of actions                                        |
 
-### Hosts (planned)
+### Hosts (built, except the last two)
 
-| Table              | Purpose                                                |
-| ------------------ | ------------------------------------------------------ |
-| `hosts`            | Name, status, last known facts, last heartbeat         |
-| `agents`           | Public key, agent and protocol version, revoked time   |
-| `enrolment_tokens` | Hashed single-use tokens with expiry                   |
-| `host_addresses`   | Discovered and manual addresses with type and source   |
-| `port_allocations` | Host, address, port, protocol, instance or reservation |
+| Table              | Purpose                                                                                                   |
+| ------------------ | --------------------------------------------------------------------------------------------------------- |
+| `hosts`            | Name, last report and its time. Whether a host is online is known only in memory.                         |
+| `agents`           | Public key, version, last address, last seen and revoked time. An index allows one active agent per host. |
+| `enrolment_tokens` | Hashed single-use tokens with expiry                                                                      |
+| `host_addresses`   | Addresses added by hand. Discovered ones are in the report.                                               |
+| `port_allocations` | Host, address, port, protocol, instance or reservation                                                    |
 
 A unique index stops two instances taking the same address and port. Overlap with wildcards (`0.0.0.0`, `::`) is checked in the transaction, because a plain index cannot express it.
 
-### Instances (planned)
+### Instances (all but `config_revisions` built)
 
-| Table                              | Purpose                                                                          |
-| ---------------------------------- | -------------------------------------------------------------------------------- |
-| `instances`                        | Host, distribution, version, image digest, resources, desired and observed state |
-| `instance_platforms`               | Platforms served, one row each                                                   |
-| `instance_groups`, `instance_tags` | Organisation and node priority                                                   |
-| `instance_networks`                | Network settings and static addresses                                            |
-| `config_revisions`                 | Full YAML with secret references, author, reason, applied time                   |
-| `deployments`                      | Each container created, used for rollback                                        |
+| Table                              | Purpose                                                                                              |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `instances`                        | Host, name, group, software, settings as JSON, revision, maintenance, and which deployment is active |
+| `instance_platforms`               | Platforms served, one row each                                                                       |
+| `instance_groups`, `instance_tags` | Organisation. Node priority follows with clusters.                                                   |
+| `instance_volumes`                 | Docker volume for each stored folder, kept when the folder is removed from the settings              |
+| `networks`                         | Docker networks that the manager created                                                             |
+| `config_revisions`                 | Full YAML with secret references, author, reason, applied time                                       |
+| `deployments`                      | Each container made, with a copy of its settings, version and digest, used for rollback              |
 
-### Distributions, platforms and plugins (planned)
+### Distributions, platforms and plugins
 
-| Table                                          | Purpose                                                   |
-| ---------------------------------------------- | --------------------------------------------------------- |
-| `distributions`, `platforms`                   | Administrator-defined entries. Built-in ones are in code. |
-| `releases`                                     | Discovered versions with notes, channel, digests          |
-| `plugin_sources`, `plugins`, `plugin_versions` | Approved repositories and discovered plugins              |
-| `instance_plugins`                             | Installed version, pin, enabled state                     |
-| `artifacts`                                    | Stored JARs by SHA-256, shared between instances          |
-| `compatibility_findings`                       | Status, evidence link, last checked time                  |
+Everything about plugins is planned.
+
+| Table                                          | Purpose                                                          |
+| ---------------------------------------------- | ---------------------------------------------------------------- |
+| `distributions`, `platforms`                   | Administrator-defined entries. Built-in ones are in code.        |
+| `distribution_checks`                          | Last check of each build: result, ETag, and when to try again    |
+| `releases`                                     | Versions with notes, channel, and whether they were withdrawn    |
+| `release_images`                               | Digest, processors and Java of each image variant                |
+| `release_files`                                | JAR files of a version, from the project or uploaded             |
+| `plugin_sources`, `plugins`, `plugin_versions` | Approved repositories and discovered plugins                     |
+| `instance_plugins`                             | Installed version, pin, enabled state                            |
+| `artifacts`                                    | Uploaded JARs by SHA-256. The files are in `LM_ARTIFACT_FOLDER`. |
+| `compatibility_findings`                       | Status, evidence link, last checked time                         |
 
 ### Sources and secrets
 

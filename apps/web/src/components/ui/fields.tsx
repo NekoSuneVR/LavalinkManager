@@ -1,6 +1,11 @@
 'use client';
 
-import { Checkbox as RadixCheckbox, Select as RadixSelect, Switch as RadixSwitch } from 'radix-ui';
+import {
+  Checkbox as RadixCheckbox,
+  RadioGroup as RadixRadioGroup,
+  Select as RadixSelect,
+  Switch as RadixSwitch,
+} from 'radix-ui';
 import { Check, ChevronDown, Minus, TriangleAlert } from 'lucide-react';
 import { type ComponentProps, type ReactNode, useId } from 'react';
 
@@ -11,7 +16,7 @@ const control =
 
 interface FieldProps {
   readonly label: string;
-  readonly hint?: ReactNode;
+  readonly hint?: ReactNode | undefined;
   readonly error?: string | undefined;
   readonly className?: string;
 }
@@ -58,6 +63,28 @@ export function TextField({
   return (
     <Field id={id} {...field}>
       <input className={control} {...describe(id, field)} {...input} />
+    </Field>
+  );
+}
+
+export function TextArea({
+  label,
+  hint,
+  error,
+  className,
+  ...input
+}: FieldProps & ComponentProps<'textarea'>) {
+  const id = useId();
+  const field = { label, hint, error, ...(className ? { className } : {}) };
+  return (
+    <Field id={id} {...field}>
+      <textarea
+        rows={3}
+        spellCheck={false}
+        className={cn(control, 'h-auto resize-y py-2 font-mono text-[0.8125rem]')}
+        {...describe(id, field)}
+        {...input}
+      />
     </Field>
   );
 }
@@ -141,6 +168,58 @@ export function SelectField({
     <Field id={id} {...field}>
       <Select {...describe(id, field)} {...select} />
     </Field>
+  );
+}
+
+/** One of a few answers that need an explanation. */
+export function Choices({
+  label,
+  value,
+  onValueChange,
+  options,
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly onValueChange: (value: string) => void;
+  readonly options: readonly (Option & { readonly description: string })[];
+}) {
+  const id = useId();
+  return (
+    <div className="grid gap-2">
+      <p id={id} className="font-medium">
+        {label}
+      </p>
+      <RadixRadioGroup.Root
+        aria-labelledby={id}
+        value={value}
+        onValueChange={onValueChange}
+        className="grid gap-2"
+      >
+        {options.map((option, index) => (
+          <label
+            key={option.value}
+            htmlFor={`${id}-${index}`}
+            className="flex cursor-pointer items-start gap-3 rounded-lg border px-4 py-3 has-data-[state=checked]:border-accent has-data-[state=checked]:bg-accent-soft"
+          >
+            <RadixRadioGroup.Item
+              id={`${id}-${index}`}
+              value={option.value}
+              aria-label={option.label}
+              aria-describedby={`${id}-${index}-note`}
+              className="mt-0.5 flex size-4.5 shrink-0 items-center justify-center rounded-full border border-line-strong bg-surface data-[state=checked]:border-accent"
+            >
+              <RadixRadioGroup.Indicator className="size-2.5 rounded-full bg-accent" />
+            </RadixRadioGroup.Item>
+            <span className="min-w-0">
+              <span className="block break-words">{option.label}</span>
+              <span id={`${id}-${index}-note`} className="block text-[0.8125rem] text-muted">
+                {option.description}
+              </span>
+            </span>
+          </label>
+        ))}
+      </RadixRadioGroup.Root>
+    </div>
   );
 }
 

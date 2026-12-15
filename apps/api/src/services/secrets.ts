@@ -4,8 +4,8 @@ import type { SecretInfo } from '@lavalink-manager/shared';
 
 import { conflict, notFound } from '../errors.js';
 
-/** `totp` secrets belong to a user account and are never listed. */
-export type SecretPurpose = 'general' | 'sign-in-provider' | 'totp';
+/** `totp` belongs to a user account and `instance` to an instance. They are never listed. */
+export type SecretPurpose = 'general' | 'sign-in-provider' | 'instance' | 'totp';
 
 const context = (id: string) => `secret:${id}`;
 
@@ -63,6 +63,11 @@ export class Secrets {
       .execute();
   }
 
+  /** For secrets that belong to something that is deleted. */
+  async remove(db: Db, id: string): Promise<void> {
+    await db.deleteFrom('secrets').where('id', '=', id).execute();
+  }
+
   /** Destroys the value but keeps the record. */
   async revoke(db: Db, id: string): Promise<void> {
     const info = await this.get(id, db);
@@ -80,7 +85,7 @@ export class Secrets {
     const rows = await db
       .selectFrom('secrets')
       .select(['id', 'name', 'purpose', 'hint', 'created_at', 'updated_at', 'revoked_at'])
-      .where('purpose', '!=', 'totp')
+      .where('purpose', 'not in', ['totp', 'instance'])
       .orderBy('name')
       .execute();
     const providers = await db.selectFrom('auth_providers').select(['name', 'secret_id']).execute();

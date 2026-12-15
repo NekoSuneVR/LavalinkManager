@@ -18,6 +18,9 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json"
   },
+  "dependencies": {
+    "pino": "10.4.0"
+  },
   "devDependencies": {
     "@types/node": "^24.19.5"
   }

@@ -1,6 +1,6 @@
 'use client';
 
-import { type Job, type Page, serverMessageSchema } from '@lavalink-manager/shared';
+import { type Channel, type Job, type Page, serverMessageSchema } from '@lavalink-manager/shared';
 import { type InfiniteData, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
@@ -10,6 +10,10 @@ export type LiveState = 'connecting' | 'live' | 'unavailable';
 
 const SIGNED_OUT = 4401;
 const MAX_WAIT_MS = 30_000;
+
+/** Those are asked again when somebody changes the form, and each one asks the host. */
+const isNotCheck = ({ queryKey }: { readonly queryKey: readonly unknown[] }) =>
+  queryKey[1] !== 'check';
 
 type JobPages = InfiniteData<Page<Job>>;
 
@@ -23,13 +27,16 @@ function withJob(data: JobPages, job: Job): JobPages | null {
   return { ...data, pages };
 }
 
-/** Keeps the jobs on screen up to date, and connects again after an interruption. */
-export function useLiveJobs(enabled = true): LiveState {
+/** Keeps what is on screen up to date, and connects again after an interruption. */
+export function useLive(...channels: Channel[]): LiveState {
   const client = useQueryClient();
   const [state, setState] = useState<LiveState>('connecting');
 
+  // Text, so that a new array with the same channels does not connect again.
+  const wanted = channels.join();
+
   useEffect(() => {
-    if (!enabled) return;
+    if (!wanted) return;
     let socket: WebSocket | null = null;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
@@ -42,9 +49,17 @@ export function useLiveJobs(enabled = true): LiveState {
         failures = 0;
         setState('live');
         // Something may have changed before the connection was ready.
-        void client.invalidateQueries({ queryKey: ['jobs'] });
+        void client.invalidateQueries({ queryKey: [message.data.channel] });
+      } else if (message.data.type === 'event' && message.data.channel === 'hosts') {
+        void client.invalidateQueries({ queryKey: ['hosts'] });
+      } else if (message.data.type === 'event' && message.data.channel === 'instances') {
+        void client.invalidateQueries({ queryKey: ['instances'], predicate: isNotCheck });
       } else if (message.data.type === 'event') {
         const job = message.data.data;
+        if (job.type === 'versions.refresh') {
+          void client.invalidateQueries({ queryKey: ['versions'] });
+          void client.invalidateQueries({ queryKey: ['distributions'] });
+        }
         for (const query of client.getQueryCache().findAll({ queryKey: ['jobs'] })) {
           const data = query.state.data as JobPages | undefined;
           // With a filter, a change of state can add or remove a row.
@@ -58,7 +73,11 @@ export function useLiveJobs(enabled = true): LiveState {
     const connect = () => {
       const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
       socket = new WebSocket(`${scheme}://${location.host}/api/v1/ws`);
-      socket.onopen = () => socket?.send(JSON.stringify({ type: 'subscribe', channel: 'jobs' }));
+      socket.onopen = () => {
+        for (const channel of wanted.split(',')) {
+          socket?.send(JSON.stringify({ type: 'subscribe', channel }));
+        }
+      };
       socket.onmessage = receive;
       socket.onclose = (event) => {
         if (stopped) return;
@@ -76,7 +95,7 @@ export function useLiveJobs(enabled = true): LiveState {
       clearTimeout(retry);
       socket?.close();
     };
-  }, [client, enabled]);
+  }, [client, wanted]);
 
   return state;
 }

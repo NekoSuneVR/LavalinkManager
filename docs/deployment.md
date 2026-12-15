@@ -1,6 +1,6 @@
 # Deployment
 
-Planned production layout, to be built in Phase 14. **Nothing here can be installed yet.**
+Planned production layout, to be built in Phase 14. **Only the [agent](agent.md) has an image that you can build.**
 
 ## Containers
 
@@ -18,7 +18,7 @@ All images will be built for AMD64 and ARM64. The dashboard and backend run with
 `docker compose up -d` should be enough on a clean Linux host:
 
 1. The backend creates its database. If no master key is supplied, it generates one in its own volume and asks the administrator to save a copy during setup.
-2. The local agent enrols through a token on a volume shared only with the backend.
+2. The local agent enrols through a token on a volume shared only with the backend (`LM_LOCAL_AGENT_TOKEN_FILE`).
 3. The dashboard listens on `127.0.0.1` by default. Reach it through an SSH tunnel, a private network or a reverse proxy with HTTPS.
 4. The setup page needs a one-time code from the backend log, so a stranger cannot claim a new installation.
 
@@ -33,7 +33,7 @@ All images will be built for AMD64 and ARM64. The dashboard and backend run with
 ## Reverse proxy
 
 - The dashboard needs HTTPS and WebSocket support.
-- Remote agents need to reach `/agent/v1/` over HTTPS.
+- Remote agents need to reach `/agent/` over HTTPS, with WebSocket support.
 - Lavalink nodes need WebSocket support, plus any extra routes their platforms declare.
 - Proxy configurations for nodes must block `/youtube`. See the [security model](security-model.md#youtube-tokens).
 

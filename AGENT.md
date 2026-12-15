@@ -42,13 +42,13 @@ Discord is the first and default platform. The design must also allow other voic
 
 Priorities, in order: reliability, security, low resource usage, automation, ease of management.
 
-**Status:** the core platform works: database, API, jobs, secrets, accounts and dashboard. There is no agent or updater yet, so it cannot manage Docker hosts or Lavalink.
+**Status:** the core platform works: database, API, jobs, secrets, accounts and dashboard. The agent connects Docker hosts, Lavalink versions are found on GitHub and in registries, and instances can be created, changed, networked and deleted. Everything with Docker is so far tested only with a fake Docker Engine. There is no configuration editor, plugin management or updater yet.
 
 `§N` in TODO.md refers to section N of the original project specification.
 
 ## Architecture
 
-`apps/agent` and `apps/updater` are still planned. Details are in [docs/architecture.md](docs/architecture.md), [docs/security-model.md](docs/security-model.md) and [docs/database.md](docs/database.md). Record any change in `docs/decisions/` and update this section.
+`apps/updater` is still planned. Details are in [docs/architecture.md](docs/architecture.md), [docs/security-model.md](docs/security-model.md) and [docs/database.md](docs/database.md). Record any change in `docs/decisions/` and update this section.
 
 | Path                | Role                                                                                                                     |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -155,6 +155,9 @@ Checked on **2026-12-15**. These go stale, so recheck before relying on them. Ve
 - DAVE support first shipped in **4.2.0**. Treat earlier v4 releases and all of v3 as unable to join channels that require DAVE. Keep v3 as a clearly marked legacy option.
 - DAVE also needs an updated bot client library: the voice state gained a required `channelId` field. Updating the server alone is not enough, and the UI must say so.
 - Requires Java 17 or newer. In 4.3.0 the Alpine and Distroless images use Java 25, and the Ubuntu image uses Java 17.
+- 3.7.13 is the last v3 release. v3 needs Java 11 and has its API under `/v3` since 3.7.0.
+- Each branch is built as an image tag. New work lands on `dev`, so that is the nightly build. `master` follows at a release.
+- The GitHub API gives 60 requests an hour without an account. An unchanged answer to an ETag is free.
 - Images are at `ghcr.io/lavalink-devs/lavalink`. 4.3.0 publishes amd64, arm64 and arm; its `-alpine` and `-distroless` variants publish amd64 and arm64 only.
 - Upstream officially supports Linux AMD64 only. ARM64 is listed as working, on a best-effort basis.
 
@@ -209,16 +212,16 @@ The owner has decided not to install Docker on this PC. Do not install it, sugge
 
 ### Commands
 
-| Command                                    | Purpose                                                                              |
-| ------------------------------------------ | ------------------------------------------------------------------------------------ |
-| `pnpm install`                             | Install dependencies                                                                 |
-| `pnpm dev`                                 | Run the API (port 4000) and dashboard (port 3000) while you work                     |
-| `pnpm build` and `pnpm start`              | Run the production build                                                             |
-| `pnpm test:e2e`                            | Browser tests against the production build. Run after changing the dashboard or API. |
-| `pnpm check`                               | Format check, lint, type check, tests and build. Must pass before an item is done.   |
-| `pnpm format`                              | Fix formatting                                                                       |
-| `pnpm test`                                | Tests only                                                                           |
-| `pnpm remote <check\|deploy\|test\|clean>` | Remote Docker server, see [docs/testing.md](docs/testing.md)                         |
+| Command                                           | Purpose                                                                              |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `pnpm install`                                    | Install dependencies                                                                 |
+| `pnpm dev`                                        | Run the API (port 4000) and dashboard (port 3000) while you work                     |
+| `pnpm build` and `pnpm start`                     | Run the production build                                                             |
+| `pnpm test:e2e`                                   | Browser tests against the production build. Run after changing the dashboard or API. |
+| `pnpm check`                                      | Format check, lint, type check, tests and build. Must pass before an item is done.   |
+| `pnpm format`                                     | Fix formatting                                                                       |
+| `pnpm test`                                       | Tests only                                                                           |
+| `pnpm remote <check\|deploy\|test\|agent\|clean>` | Remote Docker server, see [docs/testing.md](docs/testing.md)                         |
 
 Keep TypeScript at 6.0 until typescript-eslint supports 7 ([decision 7](docs/decisions/0007-typescript-6.md)).
 
@@ -228,7 +231,15 @@ Keep TypeScript at 6.0 until typescript-eslint supports 7 ([decision 7](docs/dec
 - Request and response types come from `packages/shared`. The dashboard checks forms with the same schemas.
 - Inside a database transaction use `trx`, never `db`. SQLite has one connection, so `db` would wait forever.
 - Never edit a migration that has been released. Add a new one.
+- Call an agent with `agents.run(hostId, operation, input, { operationId })`. In a job, build `operationId` from the job ID and step, so that a repeated step is not done twice.
+- New agent operation: add it to `packages/shared/src/operations.ts` with strict schemas, check ownership before any change in `apps/agent/src/operations.ts`, and add it to `apps/agent/live/scenario.ts`. Compare new requests with the official Docker API definition, then teach the fake engine.
+- Versions come from `context.versions`, and builds and platforms from `context.catalogue`. Use `versions.resolve(software)` to choose what to run, and the image by digest. Never compare version text yourself: use the helpers in `packages/lavalink/src/versions.ts`.
+- Everything read from the internet goes through `fetchOutbound`, and is checked with a schema.
+- Routes for one host use `scope: 'host'`, and lists use `scope: 'any'` and leave out what the person may not see.
 - Operations on a host or instance are jobs with a `resource`, which also acts as their lock.
+- Routes for one instance use `scope: 'instance'`. Changes to a container belong in `apps/api/src/services/lifecycle.ts`, where each step must be safe to repeat and to undo. Saved and running settings are kept apart ([decision 11](docs/decisions/0011-saved-and-running-settings.md)).
+- Response schemas must work in both directions, so use `.overwrite()` instead of `.transform()` in anything that the API also returns.
+- In queries with a join, write the table before each column. The same name in two tables fails only when the query runs.
 - Next.js 16 differs from older versions. Read its guides in `apps/web/node_modules/next/dist/docs` before using a feature.
 
 ### Remote Docker testing

@@ -27,16 +27,22 @@ export function setConfirmIdentity(handler: ConfirmIdentity | null): void {
 interface Options {
   readonly method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   readonly body?: unknown;
+  /** A JAR file to send instead of `body`. */
+  readonly file?: File;
   readonly signal?: AbortSignal;
 }
 
-async function send(path: string, { method = 'GET', body, signal }: Options): Promise<unknown> {
+async function send(
+  path: string,
+  { method = 'GET', body, file, signal }: Options,
+): Promise<unknown> {
   let response: Response;
   let text: string;
   try {
     response = await fetch(`/api/v1${path}`, {
       method,
       signal: signal ?? null,
+      ...(file ? { body: file, headers: { 'content-type': 'application/java-archive' } } : {}),
       ...(body === undefined
         ? {}
         : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),

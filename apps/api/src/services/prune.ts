@@ -28,6 +28,10 @@ export const pruneJob = (db: Db, settings: Settings) => ({
     const now = Date.now();
 
     const expired = [
+      await db
+        .deleteFrom('enrolment_tokens')
+        .where('expires_at', '<', now - DAY)
+        .executeTakeFirst(),
       await db.deleteFrom('sessions').where('expires_at', '<=', now).executeTakeFirst(),
       await db.deleteFrom('auth_flows').where('expires_at', '<=', now).executeTakeFirst(),
       await db

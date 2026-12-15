@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import process from 'node:process';
 import { URL } from 'node:url';
 
-const commands = ['check', 'deploy', 'test', 'clean'];
+const commands = ['check', 'deploy', 'test', 'agent', 'clean'];
 const [command, ...flags] = process.argv.slice(2);
 const alias = process.env.LM_TEST_SSH ?? 'lavalink-test';
 
@@ -26,6 +26,19 @@ let script = await read(`remote/${command}.sh`);
 if (command === 'deploy') {
   const compose = await read('../deploy/test/compose.yml');
   script = `LM_COMPOSE_B64='${Buffer.from(compose).toString('base64')}'\n${script}`;
+}
+if (command === 'agent') {
+  const bundle = await read('../apps/agent/dist/live-test.mjs').catch(() => null);
+  if (!bundle) {
+    console.error('Run `pnpm build` first.');
+    process.exit(2);
+  }
+  // Lines of a normal length, as a here-document, because arguments have a limit.
+  const lines =
+    Buffer.from(bundle)
+      .toString('base64')
+      .match(/.{1,100}/g) ?? [];
+  script = script.replace('@LIVE_TEST@', lines.join('\n'));
 }
 
 if (flags.includes('--print')) {

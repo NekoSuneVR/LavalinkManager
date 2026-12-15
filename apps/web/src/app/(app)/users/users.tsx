@@ -2,13 +2,17 @@
 
 import {
   createUserSchema,
+  type Host,
+  type HostRole,
+  type Instance,
+  type InstanceRole,
   resetPasswordSchema,
   type Role,
   updateUserSchema,
   type User,
 } from '@lavalink-manager/shared';
 import { useQuery } from '@tanstack/react-query';
-import { KeyRound, Pencil, Plus, ShieldOff, Trash2, UserCheck, UserX } from 'lucide-react';
+import { KeyRound, Pencil, Plus, ShieldOff, Trash2, UserCheck, UserX, X } from 'lucide-react';
 import { useState } from 'react';
 
 import { Guard } from '@/components/parts/guard';
@@ -16,11 +20,132 @@ import { Button } from '@/components/ui/button';
 import { type Column, Loaded, Table } from '@/components/ui/data';
 import { Dialog, DialogActions, useConfirm } from '@/components/ui/dialog';
 import { Badge, PageHeader, Section, statusIcons, Time } from '@/components/ui/display';
-import { Checkbox, FormMessage, TextField } from '@/components/ui/fields';
+import { Checkbox, FormMessage, Select, TextField } from '@/components/ui/fields';
 import { MenuItem, MenuSeparator, RowMenu } from '@/components/ui/menu';
 import { api } from '@/lib/api';
 import { useAction, useForm } from '@/lib/hooks';
 import { queries, useCan, useMe } from '@/lib/queries';
+
+interface Scoped {
+  readonly roleId: string;
+  readonly on: string;
+}
+
+/** Roles that count for one thing only, such as a friend who looks after a single server. */
+function ScopedRoles({
+  what,
+  roles,
+  places,
+  value,
+  onChange,
+}: {
+  readonly what: 'host' | 'instance';
+  readonly roles: readonly Role[];
+  readonly places: readonly { readonly id: string; readonly name: string }[];
+  readonly value: readonly Scoped[];
+  readonly onChange: (value: Scoped[]) => void;
+}) {
+  const [firstRole] = roles;
+  const [firstPlace] = places;
+  if (!firstRole || !firstPlace) return null;
+  const replace = (index: number, change: Partial<Scoped>) => {
+    onChange(value.map((item, at) => (at === index ? { ...item, ...change } : item)));
+  };
+  const title = what === 'host' ? 'Host' : 'Instance';
+  // The fields of hosts and instances are in the same form, so each name exists once.
+  const suffix = what === 'host' ? '' : ' for an instance';
+  return (
+    <fieldset className="grid grid-cols-1 gap-2.5">
+      <legend className="mb-2 font-medium">Roles for one {what}</legend>
+      {value.map((item, index) => (
+        <div key={index} className="flex items-center gap-2">
+          <Select
+            aria-label={`Role ${index + 1}${suffix}`}
+            className="min-w-0 flex-1"
+            value={item.roleId}
+            onValueChange={(roleId) => {
+              replace(index, { roleId });
+            }}
+            options={roles.map((role) => ({ value: role.id, label: role.name }))}
+          />
+          <span className="text-muted">on</span>
+          <Select
+            aria-label={`${title} ${index + 1}`}
+            className="min-w-0 flex-1"
+            value={item.on}
+            onValueChange={(on) => {
+              replace(index, { on });
+            }}
+            options={places.map((place) => ({ value: place.id, label: place.name }))}
+          />
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={`Remove role ${index + 1}${suffix}`}
+            onClick={() => {
+              onChange(value.filter((_, at) => at !== index));
+            }}
+          >
+            <X />
+          </Button>
+        </div>
+      ))}
+      <div>
+        <Button
+          onClick={() => {
+            onChange([...value, { roleId: firstRole.id, on: firstPlace.id }]);
+          }}
+        >
+          <Plus aria-hidden />
+          Add role for {what === 'host' ? 'a host' : 'an instance'}
+        </Button>
+      </div>
+    </fieldset>
+  );
+}
+
+interface Roles {
+  readonly hostRoles: HostRole[];
+  readonly instanceRoles: InstanceRole[];
+}
+
+function LimitedRoles({
+  roles,
+  hosts,
+  instances,
+  value,
+  onChange,
+}: Pick<FormProps, 'roles' | 'hosts' | 'instances'> & {
+  readonly value: Roles;
+  readonly onChange: (value: Roles) => void;
+}) {
+  return (
+    <>
+      <ScopedRoles
+        what="host"
+        roles={roles}
+        places={hosts}
+        value={value.hostRoles.map(({ roleId, hostId }) => ({ roleId, on: hostId }))}
+        onChange={(items) => {
+          onChange({
+            ...value,
+            hostRoles: items.map(({ roleId, on }) => ({ roleId, hostId: on })),
+          });
+        }}
+      />
+      <ScopedRoles
+        what="instance"
+        roles={roles}
+        places={instances}
+        value={value.instanceRoles.map(({ roleId, instanceId }) => ({ roleId, on: instanceId }))}
+        onChange={(items) => {
+          const instanceRoles = items.map(({ roleId, on }) => ({ roleId, instanceId: on }));
+          onChange({ ...value, instanceRoles });
+        }}
+      />
+    </>
+  );
+}
 
 function RolePicker({
   roles,
@@ -35,7 +160,7 @@ function RolePicker({
 }) {
   return (
     <fieldset className="grid gap-2.5">
-      <legend className="mb-2 font-medium">Roles</legend>
+      <legend className="mb-2 font-medium">Roles for everything</legend>
       {error && (
         <p role="alert" className="text-[0.8125rem] text-bad">
           Choose at least one role.
@@ -58,11 +183,14 @@ function RolePicker({
 
 interface FormProps {
   readonly roles: readonly Role[];
+  readonly hosts: readonly Host[];
+  readonly instances: readonly Instance[];
   readonly onDone: () => void;
 }
 
-function CreateUser({ roles, onDone }: FormProps) {
+function CreateUser({ roles, hosts, instances, onDone }: FormProps) {
   const [roleIds, setRoleIds] = useState<string[]>([]);
+  const [limited, setLimited] = useState<Roles>({ hostRoles: [], instanceRoles: [] });
   const form = useForm(createUserSchema, async (body) => {
     await api('/users', { method: 'POST', body });
     onDone();
@@ -71,7 +199,7 @@ function CreateUser({ roles, onDone }: FormProps) {
     <form
       noValidate
       className="grid gap-4"
-      onSubmit={form.submit((data) => ({ ...Object.fromEntries(data), roleIds }))}
+      onSubmit={form.submit((data) => ({ ...Object.fromEntries(data), roleIds, ...limited }))}
     >
       <FormMessage>{form.errors.roleIds ? null : form.message}</FormMessage>
       <TextField label="Name" name="displayName" error={form.errors.displayName} />
@@ -92,6 +220,13 @@ function CreateUser({ roles, onDone }: FormProps) {
         error={form.errors.password}
       />
       <RolePicker roles={roles} value={roleIds} onChange={setRoleIds} error={form.errors.roleIds} />
+      <LimitedRoles
+        roles={roles}
+        hosts={hosts}
+        instances={instances}
+        value={limited}
+        onChange={setLimited}
+      />
       <DialogActions>
         <Button type="submit" variant="primary" pending={form.pending}>
           Create user
@@ -101,9 +236,10 @@ function CreateUser({ roles, onDone }: FormProps) {
   );
 }
 
-function EditUser({ roles, onDone, user }: FormProps & { readonly user: User }) {
+function EditUser({ roles, hosts, instances, onDone, user }: FormProps & { readonly user: User }) {
   const me = useMe();
   const [roleIds, setRoleIds] = useState(user.roleIds);
+  const [limited, setLimited] = useState<Roles>(user);
   const form = useForm(updateUserSchema, async (body) => {
     await api(`/users/${user.id}`, { method: 'PATCH', body });
     onDone();
@@ -115,7 +251,9 @@ function EditUser({ roles, onDone, user }: FormProps & { readonly user: User }) 
       className="grid gap-4"
       onSubmit={form.submit((data) => ({
         displayName: data.get('displayName'),
-        ...(self ? {} : { roleIds }),
+        ...(self
+          ? {}
+          : { roleIds, hostRoles: limited.hostRoles, instanceRoles: limited.instanceRoles }),
       }))}
     >
       <FormMessage>{form.errors.roleIds ? null : form.message}</FormMessage>
@@ -128,12 +266,21 @@ function EditUser({ roles, onDone, user }: FormProps & { readonly user: User }) 
       {self ? (
         <p className="text-muted">You cannot change your own roles.</p>
       ) : (
-        <RolePicker
-          roles={roles}
-          value={roleIds}
-          onChange={setRoleIds}
-          error={form.errors.roleIds}
-        />
+        <>
+          <RolePicker
+            roles={roles}
+            value={roleIds}
+            onChange={setRoleIds}
+            error={form.errors.roleIds}
+          />
+          <LimitedRoles
+            roles={roles}
+            hosts={hosts}
+            instances={instances}
+            value={limited}
+            onChange={setLimited}
+          />
+        </>
       )}
       <DialogActions>
         <Button type="submit" variant="primary" pending={form.pending}>
@@ -277,11 +424,17 @@ function Users() {
   const can = useCan();
   const users = useQuery(queries.users);
   const roles = useQuery(queries.roles);
+  const hosts = useQuery({ ...queries.hosts, enabled: can('hosts.read', 'any') });
+  const instances = useQuery({ ...queries.instances, enabled: can('instances.read', 'any') });
   const [open, setOpen] = useState<Open>(null);
   const close = () => {
     setOpen(null);
   };
   const roleName = (id: string) => roles.data?.find((role) => role.id === id)?.name ?? id;
+
+  const hostName = (id: string) => hosts.data?.find((host) => host.id === id)?.name ?? 'a host';
+  const instanceName = (id: string) =>
+    instances.data?.find((instance) => instance.id === id)?.name ?? 'an instance';
 
   const columns: Column<User>[] = [
     {
@@ -293,7 +446,19 @@ function Users() {
         </div>
       ),
     },
-    { name: 'Roles', cell: (user) => user.roleIds.map(roleName).join(', ') || 'None' },
+    {
+      name: 'Roles',
+      cell: (user) =>
+        [
+          ...user.roleIds.map(roleName),
+          ...user.hostRoles.map(
+            ({ roleId, hostId }) => `${roleName(roleId)} on ${hostName(hostId)}`,
+          ),
+          ...user.instanceRoles.map(
+            ({ roleId, instanceId }) => `${roleName(roleId)} on ${instanceName(instanceId)}`,
+          ),
+        ].join(', ') || 'None',
+    },
     {
       name: 'Status',
       cell: (user) =>
@@ -343,7 +508,12 @@ function Users() {
         </Loaded>
       </Section>
       <Dialog open={open?.kind === 'create'} onClose={close} title="Add a user">
-        <CreateUser roles={roles.data ?? []} onDone={close} />
+        <CreateUser
+          roles={roles.data ?? []}
+          hosts={hosts.data ?? []}
+          instances={instances.data ?? []}
+          onDone={close}
+        />
       </Dialog>
       <Dialog
         open={open?.kind === 'edit'}
@@ -351,7 +521,13 @@ function Users() {
         title={open?.kind === 'edit' ? `Edit ${open.user.username}` : ''}
       >
         {open?.kind === 'edit' && (
-          <EditUser roles={roles.data ?? []} user={open.user} onDone={close} />
+          <EditUser
+            roles={roles.data ?? []}
+            hosts={hosts.data ?? []}
+            instances={instances.data ?? []}
+            user={open.user}
+            onDone={close}
+          />
         )}
       </Dialog>
       <Dialog

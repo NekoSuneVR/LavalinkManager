@@ -4,7 +4,11 @@ import type { Permission } from '@lavalink-manager/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
+  AudioLines,
+  Boxes,
+  Cable,
   ChevronsUpDown,
+  EthernetPort,
   Info,
   KeyRound,
   LayoutDashboard,
@@ -14,11 +18,14 @@ import {
   Menu as MenuIcon,
   Monitor,
   Moon,
+  Network,
   PanelLeft,
   ScrollText,
+  Server,
   Settings,
   ShieldCheck,
   Sun,
+  Tags,
   UserRound,
   Users,
   Vault,
@@ -45,10 +52,65 @@ interface NavItem {
   readonly label: string;
   readonly icon: LucideIcon;
   readonly permission?: Permission;
+  /** Having the permission for one host is enough. */
+  readonly anyHost?: boolean;
 }
 
 const navigation: { title: string | null; items: NavItem[] }[] = [
   { title: null, items: [{ href: '/', label: 'Overview', icon: LayoutDashboard }] },
+  {
+    title: 'Lavalink',
+    items: [
+      {
+        href: '/instances',
+        label: 'Instances',
+        icon: AudioLines,
+        permission: 'instances.read',
+        anyHost: true,
+      },
+      {
+        href: '/versions',
+        label: 'Versions',
+        icon: Tags,
+        permission: 'updates.read',
+        anyHost: true,
+      },
+      {
+        href: '/distributions',
+        label: 'Builds and platforms',
+        icon: Boxes,
+        permission: 'updates.read',
+        anyHost: true,
+      },
+    ],
+  },
+  {
+    title: 'Servers',
+    items: [
+      {
+        href: '/hosts',
+        label: 'Docker hosts',
+        icon: Server,
+        permission: 'hosts.read',
+        anyHost: true,
+      },
+      { href: '/agents', label: 'Agents', icon: Cable, permission: 'hosts.read', anyHost: true },
+      {
+        href: '/ports',
+        label: 'Addresses and ports',
+        icon: EthernetPort,
+        permission: 'hosts.read',
+        anyHost: true,
+      },
+      {
+        href: '/networks',
+        label: 'Networks',
+        icon: Network,
+        permission: 'hosts.read',
+        anyHost: true,
+      },
+    ],
+  },
   {
     title: 'Activity',
     items: [
@@ -184,7 +246,9 @@ function Navigation({
   return (
     <nav aria-label="Main" className="flex-1 overflow-y-auto px-2.5 py-2">
       {navigation.map(({ title, items }) => {
-        const visible = items.filter((item) => !item.permission || can(item.permission));
+        const visible = items.filter(
+          (item) => !item.permission || can(item.permission, item.anyHost ? 'any' : undefined),
+        );
         if (visible.length === 0) return null;
         return (
           <div key={title} className="mb-4">

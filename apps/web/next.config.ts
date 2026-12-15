@@ -9,8 +9,14 @@ const config: NextConfig = {
   agentRules: false,
   reactStrictMode: true,
   // The API has the same origin as the dashboard, so cookies stay SameSite and CORS stays off.
-  // This also passes on the WebSocket connection.
-  rewrites: () => Promise.resolve([{ source: '/api/:path*', destination: `${api}/api/:path*` }]),
+  // This also passes on WebSocket connections. Agents use the same address as the dashboard.
+  rewrites: () =>
+    Promise.resolve(
+      ['api', 'agent'].map((part) => ({
+        source: `/${part}/:path*`,
+        destination: `${api}/${part}/:path*`,
+      })),
+    ),
 };
 
 export default config;

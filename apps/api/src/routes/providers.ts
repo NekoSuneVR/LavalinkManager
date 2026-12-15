@@ -247,7 +247,7 @@ export function providerRoutes(app: App, context: Context, signInLimit: number):
     if (roleId === OWNER_ROLE_ID) {
       throw badRequest('invalid_default_role', 'New users cannot become owners automatically');
     }
-    await access.assertCanAssign(principal, [roleId], trx);
+    await access.assertCanAssign(principal, [roleId], [], [], trx);
   };
   const find = async (trx: Db, id: string) => {
     const row = await trx

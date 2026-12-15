@@ -34,7 +34,7 @@ describe.each(databaseKinds)('jobs on %s', (kind) => {
   ) => {
     const jobs = new Jobs(db, new Events(), pino({ level: 'silent' }), new Redactor(), {
       pollMs: 10,
-      leaseMs: 200,
+      leaseMs: 2000,
       retryBaseMs: 10,
       ...timings,
     });

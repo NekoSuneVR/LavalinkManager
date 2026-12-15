@@ -7,6 +7,9 @@ import { type Migration, Migrator } from 'kysely/migration';
 import pg from 'pg';
 
 import { core } from './migrations/0001-core.js';
+import { hosts } from './migrations/0002-hosts.js';
+import { versions } from './migrations/0003-versions.js';
+import { instances } from './migrations/0004-instances.js';
 import type { Db, Schema } from './schema.js';
 
 export type DatabaseKind = 'sqlite' | 'postgres';
@@ -18,7 +21,12 @@ export interface OpenDatabase {
   readonly backupPath: string | null;
 }
 
-const migrations: Record<string, Migration> = { '0001-core': core };
+const migrations: Record<string, Migration> = {
+  '0001-core': core,
+  '0002-hosts': hosts,
+  '0003-versions': versions,
+  '0004-instances': instances,
+};
 
 const createMigrator = (db: Db) =>
   new Migrator({ db, provider: { getMigrations: () => Promise.resolve(migrations) } });

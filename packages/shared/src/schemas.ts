@@ -79,6 +79,10 @@ export const meSchema = z.object({
   twoFactorEnabled: z.boolean(),
   recoveryCodesLeft: z.number().int(),
   permissions: z.array(permissionSchema),
+  /** Extra permissions that count for one host only, by host ID. */
+  hostPermissions: z.record(z.string(), z.array(permissionSchema)),
+  /** The same for single instances, by instance ID. */
+  instancePermissions: z.record(z.string(), z.array(permissionSchema)),
 });
 export type Me = z.infer<typeof meSchema>;
 
@@ -111,6 +115,18 @@ export const identitySchema = z.object({
 });
 export type Identity = z.infer<typeof identitySchema>;
 
+/** A role that counts for one host, and everything on it. */
+const hostRoleSchema = z.object({
+  roleId: z.string().min(1).max(64),
+  hostId: z.string().min(1).max(64),
+});
+export type HostRole = z.infer<typeof hostRoleSchema>;
+const instanceRoleSchema = z.object({
+  roleId: z.string().min(1).max(64),
+  instanceId: z.string().min(1).max(64),
+});
+export type InstanceRole = z.infer<typeof instanceRoleSchema>;
+
 export const userSchema = z.object({
   id: z.string(),
   username: z.string(),
@@ -118,21 +134,41 @@ export const userSchema = z.object({
   disabled: z.boolean(),
   twoFactorEnabled: z.boolean(),
   hasPassword: z.boolean(),
+  /** Roles that count everywhere. */
   roleIds: z.array(z.string()),
+  hostRoles: z.array(hostRoleSchema),
+  instanceRoles: z.array(instanceRoleSchema),
   createdAt: time,
   lastLoginAt: nullableTime,
 });
 export type User = z.infer<typeof userSchema>;
 
-const roleIdsSchema = z.array(z.string().min(1).max(64)).min(1).max(20);
-export const createUserSchema = z.object({
-  username: usernameSchema,
-  displayName: displayNameSchema,
-  password: newPasswordSchema,
-  roleIds: roleIdsSchema,
-});
+const roleIdsSchema = z.array(z.string().min(1).max(64)).max(20);
+const hostRolesSchema = z.array(hostRoleSchema).max(200);
+const instanceRolesSchema = z.array(instanceRoleSchema).max(200);
+const needsRole = { path: ['roleIds'], error: 'Choose at least one role' };
+export const createUserSchema = z
+  .object({
+    username: usernameSchema,
+    displayName: displayNameSchema,
+    password: newPasswordSchema,
+    roleIds: roleIdsSchema,
+    hostRoles: hostRolesSchema.default([]),
+    instanceRoles: instanceRolesSchema.default([]),
+  })
+  .refine(
+    (user) => user.roleIds.length + user.hostRoles.length + user.instanceRoles.length > 0,
+    needsRole,
+  );
+/** Roles that are left out stay as they are. */
 export const updateUserSchema = z
-  .object({ displayName: displayNameSchema, disabled: z.boolean(), roleIds: roleIdsSchema })
+  .object({
+    displayName: displayNameSchema,
+    disabled: z.boolean(),
+    roleIds: roleIdsSchema,
+    hostRoles: hostRolesSchema,
+    instanceRoles: instanceRolesSchema,
+  })
   .partial();
 export const resetPasswordSchema = z.object({ password: newPasswordSchema });
 
@@ -244,7 +280,7 @@ export type Job = z.infer<typeof jobSchema>;
 
 export const jobFilterSchema = pageQuerySchema.extend({ state: z.enum(jobStates).optional() });
 /** Jobs an administrator may start by hand. */
-export const manualJobTypes = ['system.prune'] as const;
+export const manualJobTypes = ['system.prune', 'versions.refresh'] as const;
 export const startJobSchema = z.object({ type: z.enum(manualJobTypes) });
 
 // Settings and system ----------------------------------------------------------------------------

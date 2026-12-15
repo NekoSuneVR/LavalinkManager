@@ -1,6 +1,6 @@
 # Security model
 
-Controls for accounts, secrets and the API are built. Those for agents, Docker and Lavalink are the design for later phases. Update this whenever a trust boundary changes.
+Controls for accounts, secrets, the API and agents are built. Those for Lavalink, plugins and updates are the design for later phases. Update this whenever a trust boundary changes.
 
 ## What we protect
 
@@ -25,10 +25,10 @@ Controls for accounts, secrets and the API are built. Those for agents, Docker a
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Stolen dashboard session                              | Short-lived sessions in `HttpOnly`, `Secure`, `SameSite` cookies; revocation; two-factor; fresh sign-in for dangerous actions                                                                                                           |
 | **API fully compromised**                             | The attacker can run allowlisted operations on managed instances, including code inside Lavalink containers through plugins. They cannot request privileged containers or touch unmanaged ones. This is the reason for the agent split. |
-| Stolen agent key                                      | It identifies one host only. Revoking it disconnects the agent. It gives no access to other hosts.                                                                                                                                      |
+| Stolen agent key                                      | It identifies one host only, and gives no access to the API. Revoking it disconnects the agent. It gives no access to other hosts.                                                                                                      |
 | Fake manager                                          | Agents verify TLS, and the manager's address is part of the signed challenge                                                                                                                                                            |
 | User limited to one instance                          | The API checks host and instance scope on every route, and returns 404 for resources the user may not know about                                                                                                                        |
-| Malicious plugin or fork                              | Source must be approved, checksum recorded, upload limited by role, clear warning that it runs code                                                                                                                                     |
+| Malicious plugin or fork                              | Source must be approved by somebody with `distributions.manage`, checksum recorded, upload limited by role, clear warning that it runs code                                                                                             |
 | SSRF through webhooks, custom repositories or proxies | Resolve the name, block private and link-local addresses, connect to the checked address, recheck redirects. Administrators can allow specific private targets.                                                                         |
 | Path traversal in JAR names, backups or imports       | Generated file names, archive entries checked before extraction, no links followed                                                                                                                                                      |
 | Tampered update                                       | Images pinned by digest, release files checked against published checksums where available                                                                                                                                              |
@@ -41,6 +41,7 @@ Controls for accounts, secrets and the API are built. Those for agents, Docker a
 - The master key comes from an environment variable or a Docker secret file, never the database. Losing it makes stored secrets unrecoverable, so the log says to back it up when it is created.
 - API responses contain only whether a secret is set, when it changed and a masked hint.
 - Passwords use Argon2id. API keys and enrolment tokens are random, and only their hashes are stored.
+- An agent stores its private key and no other secret. The environment of a container passes through it to Docker, and is not logged or saved.
 
 **Unavoidable exposure:** Lavalink and its plugins read credentials from `application.yml` in plain text. Anyone with Docker access on that host can read them. The dashboard will say so.
 
@@ -90,6 +91,14 @@ Permissions are individual actions, such as `instances.operate` or `plugins.uplo
 - Accounts from a provider are never matched by name or email. Linking is done by the signed-in person.
 - Wrong passwords are limited per address and per username. A stranger can therefore block a username for 15 minutes.
 - Limits per address rely on the reverse proxy. If the dashboard is reachable without one, visitors can pretend to have another address.
+
+## Agents
+
+- Enrolment tokens work once, expire after 15 minutes, and are shown only when they are made. Making one, shutting out an agent and removing a host need a recent sign-in and are audited.
+- The agent and the dashboard show the same fingerprint of the agent's key, so an administrator can check that the right server connected.
+- Every container that the manager creates has no added privileges, all capabilities dropped, `no-new-privileges`, and limits for memory, processor, processes and log size. The agent sets these itself, and no request can turn them off.
+- People with `hosts.read` see the names of all containers, networks and volumes on that host, including those that the manager does not manage. Give the permission for single hosts if that matters.
+- The token file for the local agent can be read by every user who can open its folder, because the API and the agent may run as different users. Put it on a volume that only those two containers use.
 
 ## Audit
 

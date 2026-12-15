@@ -7,34 +7,16 @@ import { useState } from 'react';
 
 import { Guard } from '@/components/parts/guard';
 import { JobState, jobStateOptions, jobTitle } from '@/components/parts/job-text';
+import { LiveBadge } from '@/components/parts/live-badge';
 import { Button } from '@/components/ui/button';
 import { type Column, Empty, PagedTable } from '@/components/ui/data';
-import { Badge, PageHeader, Section, statusIcons, Time } from '@/components/ui/display';
+import { PageHeader, Section, Time } from '@/components/ui/display';
 import { Select } from '@/components/ui/fields';
 import { api } from '@/lib/api';
 import { duration } from '@/lib/format';
 import { useAction } from '@/lib/hooks';
-import { type LiveState, useLiveJobs } from '@/lib/live';
+import { useLive } from '@/lib/live';
 import { jobsQuery, useCan } from '@/lib/queries';
-
-function LiveBadge({ state }: { readonly state: LiveState }) {
-  if (state === 'live') {
-    return (
-      <Badge tone="good" icon={statusIcons.ok}>
-        Live
-      </Badge>
-    );
-  }
-  return state === 'connecting' ? (
-    <Badge icon={statusIcons.working} spin>
-      Connecting
-    </Badge>
-  ) : (
-    <Badge tone="warn" icon={statusIcons.warning}>
-      Live updates unavailable
-    </Badge>
-  );
-}
 
 function JobAction({ job }: { readonly job: Job }) {
   const active = job.state === 'queued' || job.state === 'running';
@@ -58,7 +40,7 @@ function JobAction({ job }: { readonly job: Job }) {
 
 function JobList() {
   const can = useCan();
-  const live = useLiveJobs();
+  const live = useLive('jobs');
   const [state, setState] = useState('all');
   const query = useInfiniteQuery(jobsQuery(state === 'all' ? {} : { state }));
   const prune = useAction(

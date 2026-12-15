@@ -2,7 +2,10 @@ import type { Db } from '@lavalink-manager/db';
 import {
   builtInRoles,
   type Grant,
+  type HostRole,
+  type InstanceRole,
   isAllowed,
+  isAllowedAnywhere,
   OWNER_ROLE_ID,
   type Permission,
   permissionSchema,
@@ -36,6 +39,10 @@ export interface Principal {
 
 export const can = (principal: Principal, permission: Permission, resource?: ResourceRef) =>
   isAllowed(principal.grants, permission, resource);
+
+/** True if it is held for at least one host. Check each one again before showing it. */
+export const canAnywhere = (principal: Principal, permission: Permission) =>
+  isAllowedAnywhere(principal.grants, permission);
 
 export class Access {
   constructor(private readonly db: Db) {}
@@ -82,30 +89,75 @@ export class Access {
   }
 
   /** Nobody can hand out, or take control of, more than they hold themselves. */
-  assertCovers(principal: Principal, wanted: readonly Permission[], message: string): void {
-    if (!wanted.every((permission) => can(principal, permission))) throw forbidden(message);
+  assertCovers(
+    principal: Principal,
+    wanted: readonly Permission[],
+    message: string,
+    resource?: ResourceRef,
+  ): void {
+    if (!wanted.every((permission) => can(principal, permission, resource))) {
+      throw forbidden(message);
+    }
   }
 
   async assertCanManageUser(principal: Principal, userId: string, db: Db = this.db) {
     const grants = await this.grantsOf(userId, db);
-    this.assertCovers(
-      principal,
-      grants.map((grant) => grant.permission),
-      'This user has permissions that you do not have',
-    );
+    for (const { permission, scope, scopeId } of grants) {
+      this.assertCovers(
+        principal,
+        [permission],
+        'This user has permissions that you do not have',
+        scope === 'global' ? {} : await this.#refOf(scope, scopeId, db),
+      );
+    }
   }
 
-  async assertCanAssign(principal: Principal, roleIds: readonly string[], db: Db = this.db) {
+  /** An instance comes with its host, because roles on the host cover it. */
+  async #refOf(scope: 'host' | 'instance', id: string, db: Db): Promise<ResourceRef> {
+    if (scope === 'host') return { hostId: id };
+    const row = await db
+      .selectFrom('instances')
+      .select('host_id')
+      .where('id', '=', id)
+      .executeTakeFirst();
+    return { instanceId: id, ...(row ? { hostId: row.host_id } : {}) };
+  }
+
+  async assertCanAssign(
+    principal: Principal,
+    roleIds: readonly string[],
+    hostRoles: readonly HostRole[],
+    instanceRoles: readonly InstanceRole[],
+    db: Db = this.db,
+  ) {
+    const instanceIds = [...new Set(instanceRoles.map(({ instanceId }) => instanceId))];
+    for (const id of instanceIds) {
+      const { hostId } = await this.#refOf('instance', id, db);
+      if (hostId === undefined)
+        throw badRequest('unknown_instance', 'This instance does not exist');
+    }
     const roles = await this.roles(db);
-    for (const id of roleIds) {
+    const wanted: { roleId: string; ref: ResourceRef }[] = [
+      ...roleIds.map((roleId) => ({ roleId, ref: {} })),
+      ...hostRoles.map(({ roleId, hostId }) => ({ roleId, ref: { hostId } })),
+    ];
+    for (const { roleId, instanceId } of instanceRoles) {
+      wanted.push({ roleId, ref: await this.#refOf('instance', instanceId, db) });
+    }
+    for (const { roleId: id, ref } of wanted) {
       const role = roles.find((item) => item.id === id);
       if (!role) throw badRequest('unknown_role', `There is no role with ID ${id}`);
       this.assertCovers(
         principal,
         role.permissions,
         `The role ${role.name} has permissions that you do not have`,
+        ref,
       );
     }
+    const hostIds = [...new Set(hostRoles.map(({ hostId }) => hostId))];
+    if (hostIds.length === 0) return;
+    const found = await db.selectFrom('hosts').select('id').where('id', 'in', hostIds).execute();
+    if (found.length < hostIds.length) throw badRequest('unknown_host', 'This host does not exist');
   }
 
   /** Call at the start of any transaction that changes who has which role. */
