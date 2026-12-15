@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "lib": ["ES2024", "DOM"],
+    "customConditions": ["lm-source"],
+    "types": ["node"]
+  },
+  "include": ["."]
+}

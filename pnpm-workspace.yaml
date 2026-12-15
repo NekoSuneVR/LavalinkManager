@@ -1,0 +1,8 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Packages allowed to run install scripts. Everything else is blocked.
+onlyBuiltDependencies:
+  - better-sqlite3
+  - esbuild

@@ -1,0 +1,132 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --canvas: oklch(0.975 0.004 220);
+  --surface: oklch(1 0 0);
+  --raised: oklch(0.955 0.006 220);
+  --line: oklch(0.895 0.009 220);
+  --line-strong: oklch(0.66 0.018 220);
+  --ink: oklch(0.24 0.022 230);
+  --muted: oklch(0.48 0.022 225);
+  --accent: oklch(0.5 0.092 212);
+  --accent-ink: oklch(1 0 0);
+  --accent-soft: oklch(0.945 0.028 208);
+  --good: oklch(0.47 0.11 152);
+  --good-soft: oklch(0.95 0.04 155);
+  --warn: oklch(0.49 0.1 70);
+  --warn-soft: oklch(0.96 0.045 85);
+  --bad: oklch(0.51 0.18 25);
+  --bad-soft: oklch(0.955 0.025 20);
+}
+
+.dark {
+  --canvas: oklch(0.19 0.014 225);
+  --surface: oklch(0.225 0.016 225);
+  --raised: oklch(0.27 0.018 225);
+  --line: oklch(0.315 0.018 225);
+  --line-strong: oklch(0.53 0.024 222);
+  --ink: oklch(0.945 0.008 215);
+  --muted: oklch(0.73 0.018 218);
+  --accent: oklch(0.79 0.105 205);
+  --accent-ink: oklch(0.2 0.035 220);
+  --accent-soft: oklch(0.31 0.042 212);
+  --good: oklch(0.81 0.14 155);
+  --good-soft: oklch(0.3 0.045 158);
+  --warn: oklch(0.84 0.125 84);
+  --warn-soft: oklch(0.32 0.045 78);
+  --bad: oklch(0.77 0.13 22);
+  --bad-soft: oklch(0.31 0.06 20);
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-mono: 'Cascadia Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+@layer base {
+  * {
+    border-color: var(--line);
+  }
+  body {
+    background: var(--canvas);
+    color: var(--ink);
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+}
+
+/* On small screens every row becomes a block, with the column name beside each value.
+   Outside any layer, because it must win from the utility classes on the cells. */
+@media (width < 48rem) {
+  .stack-table thead {
+    @apply sr-only;
+  }
+  .stack-table,
+  .stack-table tbody,
+  .stack-table tr {
+    display: block;
+  }
+  .stack-table tr {
+    padding: 0.75rem 1rem;
+  }
+  .stack-table td {
+    display: flex;
+    justify-content: space-between;
+    gap: 1.5rem;
+    padding: 0.25rem 0;
+    text-align: right;
+  }
+  .stack-table td[data-label]::before {
+    content: attr(data-label);
+    color: var(--muted);
+    flex-shrink: 0;
+  }
+  .stack-table td:first-child {
+    justify-content: flex-start;
+    text-align: left;
+  }
+  .stack-table td:first-child::before {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

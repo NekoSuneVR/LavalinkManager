@@ -1,0 +1,26 @@
+node_modules/
+dist/
+.next/
+next-env.d.ts
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+*.log
+.DS_Store
+
+# Secrets and local data
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.db
+*.db-shm
+*.db-wal
+/data/
+/apps/api/data/
+/backups/
+
+# Local AI tool settings
+.claude/settings.local.json
