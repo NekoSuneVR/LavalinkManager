@@ -24,3 +24,6 @@ test-results/
 
 # Local AI tool settings
 .claude/settings.local.json
+
+# Supplied by whoever runs the music node. See docs/music-node.md.
+deploy/music/tokener/

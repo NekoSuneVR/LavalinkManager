@@ -1,0 +1,23 @@
+# Adds your own token server for Spotify. Put it at tokener/tokener.mjs; it is not part of this
+# repository. It must answer GET /api/token on port 8080. See docs/music-node.md first.
+services:
+  spotify-tokener:
+    image: node:24-alpine
+    restart: unless-stopped
+    user: node
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    command: [node, /app/tokener.mjs]
+    volumes:
+      - ./tokener/tokener.mjs:/app/tokener.mjs:ro
+    expose: ['8080']
+
+  lavalink:
+    depends_on:
+      spotify-tokener:
+        condition: service_started
+    environment:
+      PLUGINS_LAVASRC_SPOTIFY_PREFERPARTNERAPI: 'true'
+      PLUGINS_LAVASRC_SPOTIFY_PREFERV1SEARCHAPI: 'true'
+      PLUGINS_LAVASRC_SPOTIFY_CUSTOMTOKENENDPOINT: http://spotify-tokener:8080/api/token

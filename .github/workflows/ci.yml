@@ -4,13 +4,15 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: ['v*']
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A half-finished release would be worse than a late one.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -35,9 +37,12 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Lint and type checks read the types of the workspace packages from their build.
+      - run: pnpm build:packages
       - run: pnpm format:check
-      - run: pnpm lint
+      # First, because it also generates the types of the pages, which lint needs.
       - run: pnpm typecheck
+      - run: pnpm lint
       - run: pnpm test
         env:
           LM_TEST_POSTGRES_URL: postgres://postgres:test@127.0.0.1:5432/postgres
@@ -45,7 +50,7 @@ jobs:
       # Uses the Chrome that is already on the runner.
       - run: pnpm test:e2e
       - name: Check shell scripts
-        run: shellcheck --shell=sh --exclude=SC1091 scripts/remote/*.sh
+        run: shellcheck --shell=sh --exclude=SC1091 scripts/remote/*.sh scripts/*.sh
 
   docker:
     runs-on: ubuntu-24.04
@@ -63,12 +68,95 @@ jobs:
       - run: pnpm --filter @lavalink-manager/agent run build
       - name: Use the agent on a real Docker Engine
         run: node apps/agent/dist/live-test.mjs
-      - name: Build the agent image
+
+  # Builds the images on each kind of processor, and uses them like a new installation.
+  images:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REGISTRY: ghcr.io/nekosunevr/lavalink-manager
+      LM_VERSION: ${{ github.sha }}-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Build
         run: |
-          docker build -f apps/agent/Dockerfile -t lavalink-manager-agent:local .
-          docker build -f apps/agent/Dockerfile --platform linux/arm64 -t lavalink-manager-agent:arm64 .
-      - name: Start the agent image
+          build() {
+            docker build -f "apps/$1/Dockerfile" -t "$REGISTRY-$2:$LM_VERSION" \
+              --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label org.opencontainers.image.licenses=MIT .
+          }
+          build api backend
+          build web dashboard
+          build agent agent
+          docker images --filter "reference=$REGISTRY-*"
+      - name: Start the manager
+        run: docker compose -f deploy/compose.yml up -d --pull never --wait
+      - name: Use it to run Lavalink
+        run: node scripts/smoke.mjs
+      - name: Memory use
+        run: docker stats --no-stream
+      - name: Logs
+        if: failure()
+        run: docker compose -f deploy/compose.yml logs --no-color
+      - name: Start the music node
         run: |
-          docker run --rm --read-only --cap-drop ALL lavalink-manager-agent:local > output.txt 2>&1 || true
-          cat output.txt
-          grep LM_MANAGER_URL output.txt
+          LAVALINK_PASSWORD=$(openssl rand -hex 24)
+          YT_CIPHER_TOKEN=$(openssl rand -hex 24)
+          export LAVALINK_PASSWORD YT_CIPHER_TOKEN
+          cd deploy/music
+          docker compose up -d
+          sh ../../scripts/smoke-music.sh || { docker compose logs --no-color; exit 1; }
+          WEBPO_TOKEN=x docker compose -f compose.yml -f compose.webpo.yml -f compose.spotify-tokener.yml config --quiet
+      # Exactly the images that were just tested.
+      - name: Upload
+        if: github.event_name == 'push'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for name in backend dashboard agent; do docker push "$REGISTRY-$name:$LM_VERSION"; done
+
+  # Gives the images their public names, after everything passed.
+  publish:
+    if: github.event_name == 'push'
+    needs: [check, docker, images]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    env:
+      REGISTRY: ghcr.io/nekosunevr/lavalink-manager
+      TOKEN: ${{ github.token }}
+    steps:
+      - name: Publish for AMD64 and ARM64
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          tags="sha-$(echo "$GITHUB_SHA" | cut -c1-12)"
+          case "$GITHUB_REF" in
+            refs/tags/v*-*) tags="$tags ${GITHUB_REF#refs/tags/v}" ;;
+            refs/tags/v*) tags="$tags ${GITHUB_REF#refs/tags/v} latest" ;;
+            *) tags="$tags edge" ;;
+          esac
+          for name in backend dashboard agent; do
+            for tag in $tags; do
+              docker buildx imagetools create -t "$REGISTRY-$name:$tag" \
+                "$REGISTRY-$name:$GITHUB_SHA-amd64" "$REGISTRY-$name:$GITHUB_SHA-arm64"
+            done
+            docker buildx imagetools inspect "$REGISTRY-$name:${tags%% *}"
+          done

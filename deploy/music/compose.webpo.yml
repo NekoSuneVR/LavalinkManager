@@ -1,0 +1,27 @@
+# Adds webpo-generator, which makes poTokens for YouTube. The released YouTube plugin (1.18.2) has
+# no `remotePot` setting and ignores this. It needs a build with the change from
+# https://github.com/lavalink-devs/youtube-source/pull/229, set through YOUTUBE_PLUGIN in .env.
+services:
+  webpo:
+    image: ghcr.io/ashton045/webpo-generator:latest
+    restart: unless-stopped
+    environment:
+      HOST: 0.0.0.0
+      PORT: '8080'
+      WORKERS: '2'
+      QUEUE_SIZE: '64'
+      MAX_PENDING_REQUESTS: '256'
+      REQUEST_TIMEOUT: '30000'
+      CACHE_SIZE: '250'
+      VISITOR_TTL: '36000000'
+      API_TOKEN: ${WEBPO_TOKEN:?set it in .env}
+    expose: ['8080']
+    security_opt: [no-new-privileges:true]
+
+  lavalink:
+    depends_on:
+      webpo:
+        condition: service_started
+    environment:
+      PLUGINS_YOUTUBE_REMOTEPOT_URL: http://webpo:8080
+      PLUGINS_YOUTUBE_REMOTEPOT_PASS: ${WEBPO_TOKEN:?set it in .env}

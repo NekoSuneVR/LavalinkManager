@@ -74,7 +74,7 @@ Run `check` first, and confirm it is the right server before `deploy`. Add `--pr
 
 `agent` downloads the Lavalink image if it is missing and removes it again, so an image from `deploy` stays. It also downloads `node:24-alpine`, which stays.
 
-The same test runs in CI on the Docker Engine of the GitHub runner.
+The same test runs in CI on the Docker Engine of the GitHub runner. CI also builds all images and uses them with `scripts/smoke.mjs`, on AMD64 and ARM64. Run that script only on an empty, disposable installation.
 
 ### Agent and manager together
 

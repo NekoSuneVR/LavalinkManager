@@ -13,3 +13,6 @@ backups
 docs
 e2e
 test-results
+**/*.tsbuildinfo
+deploy
+scripts

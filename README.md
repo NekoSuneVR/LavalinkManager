@@ -2,7 +2,11 @@
 
 A self-hosted dashboard for deploying, configuring, monitoring and automatically updating Lavalink servers across several Docker hosts.
 
-**Status: early development.** The dashboard can create and manage Lavalink servers on your Docker hosts. All of this is tested with a simulated Docker Engine only, not with a real one, and there is no release to install. [TODO.md](TODO.md) shows what is done and what comes next.
+**Status: early development.** The dashboard can create and manage Lavalink servers on your Docker hosts. Every change is tested on a real Docker Engine, on AMD64 and ARM64. There is no configuration editor, plugin management or updater yet, and no finished release. [TODO.md](TODO.md) shows what is done and what comes next.
+
+## Try it
+
+On a Linux server with Docker, follow [Deployment](docs/deployment.md#first-start). Use a server where a mistake does no harm.
 
 ## Development
 
@@ -36,7 +40,8 @@ Anything that needs Docker runs on a remote test server: see [docs/testing.md](d
 | [Versions](docs/versions.md)                            | Builds, channels, where versions come from, and uploading JAR files |
 | [Instances](docs/instances.md)                          | Creating, changing, connecting and deleting Lavalink servers        |
 | [Testing](docs/testing.md)                              | Test levels and the remote Docker server                            |
-| [Deployment](docs/deployment.md)                        | Planned production layout                                           |
+| [Deployment](docs/deployment.md)                        | Installing it with Docker Compose                                   |
+| [Music node](docs/music-node.md)                        | Ready-made Lavalink server with YouTube and Spotify plugins         |
 | [Decisions](docs/decisions/README.md)                   | Why things are the way they are                                     |
 | [Music sources](docs/research/music-sources.md)         | What each source needs and whether it provides the audio itself     |
 | [Docker Engine API](docs/research/docker-engine-api.md) | Supported versions and the differences that matter                  |

@@ -1,0 +1,118 @@
+# A ready-made Lavalink node with YouTube, SoundCloud, Spotify and Apple Music.
+# It runs next to the manager, which does not control it yet. See docs/music-node.md.
+name: lavalink-music
+
+services:
+  # Soundy is not in a Maven repository, so Lavalink cannot download it by itself.
+  plugins:
+    image: alpine:3.22
+    restart: 'no'
+    environment:
+      VERSION: 2.0.0
+      SHA256: a727e0e805ea039a93332d018362423b8a425de9cd18911bc2fca57c9fac326d
+    command:
+      - sh
+      - -euc
+      - |
+        file=/plugins/soundy-plugin-$$VERSION.jar
+        if ! echo "$$SHA256  $$file" | sha256sum -c - 2>/dev/null; then
+          wget -O /tmp/soundy.jar "https://github.com/lpaiu-cs/soundy-plugin/releases/download/v$$VERSION/soundy-plugin-$$VERSION.jar"
+          echo "$$SHA256  /tmp/soundy.jar" | sha256sum -c -
+          rm -f /plugins/soundy-plugin-*.jar
+          cp /tmp/soundy.jar "$$file"
+        fi
+        # The user of the Lavalink image.
+        chown -R 322:322 /plugins
+    volumes:
+      - plugins:/plugins
+
+  yt-cipher:
+    image: ghcr.io/kikkia/yt-cipher:master
+    restart: unless-stopped
+    environment:
+      HOST: 0.0.0.0
+      PORT: '8001'
+      API_TOKEN: ${YT_CIPHER_TOKEN:?set it in .env}
+      OVERRIDE_PLAYER_VARIANT: IAS
+    expose: ['8001']
+    security_opt: [no-new-privileges:true]
+
+  lavalink:
+    image: ghcr.io/lavalink-devs/lavalink:${LAVALINK_VERSION:-4.2.2}
+    hostname: lavalink-v4
+    restart: unless-stopped
+    depends_on:
+      plugins:
+        condition: service_completed_successfully
+      yt-cipher:
+        condition: service_started
+    ports:
+      - ${LAVALINK_BIND:-127.0.0.1}:${LAVALINK_PORT:-2333}:2333
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - plugins:/opt/Lavalink/plugins
+    environment:
+      JAVA_TOOL_OPTIONS: -Xmx${JAVA_MAX_MEM:-1G} ${JAVA_OPTS:-}
+      SERVER_PORT: '2333'
+      SERVER_HTTP2_ENABLED: 'true'
+      LAVALINK_SERVER_PASSWORD: ${LAVALINK_PASSWORD:?set it in .env}
+
+      LAVALINK_PLUGINS_0_DEPENDENCY: ${YOUTUBE_PLUGIN:-dev.lavalink.youtube:youtube-plugin:1.18.2}
+      LAVALINK_PLUGINS_0_REPOSITORY: ${YOUTUBE_PLUGIN_REPOSITORY:-https://maven.lavalink.dev/releases}
+      LAVALINK_PLUGINS_1_DEPENDENCY: com.github.topi314.lavasrc:lavasrc-plugin:4.8.3
+      LAVALINK_PLUGINS_1_REPOSITORY: https://maven.lavalink.dev/releases
+
+      # The plugins replace the first two.
+      LAVALINK_SERVER_SOURCES_YOUTUBE: 'false'
+      LAVALINK_SERVER_SOURCES_SOUNDCLOUD: 'false'
+      LAVALINK_SERVER_SOURCES_BANDCAMP: 'true'
+      LAVALINK_SERVER_SOURCES_TWITCH: 'true'
+      LAVALINK_SERVER_SOURCES_VIMEO: 'true'
+      LAVALINK_SERVER_SOURCES_HTTP: 'true'
+      LAVALINK_SERVER_YOUTUBE_SEARCH_ENABLED: 'true'
+      LAVALINK_SERVER_SOUNDCLOUD_SEARCH_ENABLED: 'true'
+      LAVALINK_SERVER_OPUS_ENCODING_QUALITY: '10'
+      LAVALINK_SERVER_RESAMPLING_QUALITY: HIGH
+      METRICS_PROMETHEUS_ENABLED: 'false'
+
+      LOGGING_LEVEL_ROOT: INFO
+      LOGGING_LEVEL_DEV_LAVALINK_YOUTUBE: INFO
+      # Request logs can contain credentials.
+      LOGGING_REQUEST_INCLUDEPAYLOAD: 'false'
+      LOGGING_REQUEST_INCLUDEQUERYSTRING: 'false'
+
+      PLUGINS_YOUTUBE_ENABLED: 'true'
+      PLUGINS_YOUTUBE_ALLOWSEARCH: 'true'
+      PLUGINS_YOUTUBE_ALLOWDIRECTVIDEOIDS: 'true'
+      PLUGINS_YOUTUBE_ALLOWDIRECTPLAYLISTIDS: 'true'
+      PLUGINS_YOUTUBE_CLIENTS_0: MUSIC
+      PLUGINS_YOUTUBE_CLIENTS_1: MWEB
+      PLUGINS_YOUTUBE_CLIENTS_2: TVHTML5_SIMPLY
+      PLUGINS_YOUTUBE_CLIENTS_3: WEB
+      PLUGINS_YOUTUBE_CLIENTS_4: ANDROID_VR
+      PLUGINS_YOUTUBE_CLIENTS_5: WEBEMBEDDED
+      PLUGINS_YOUTUBE_REMOTECIPHER_URL: http://yt-cipher:8001
+      PLUGINS_YOUTUBE_REMOTECIPHER_PASSWORD: ${YT_CIPHER_TOKEN:?set it in .env}
+      PLUGINS_YOUTUBE_REMOTECIPHER_USERAGENT: ${YT_CIPHER_USER_AGENT:-lavalink}
+      PLUGINS_YOUTUBE_OAUTH_ENABLED: 'false'
+
+      PLUGINS_SOUNDY_ENABLED: 'true'
+
+      # LavaSrc finds the song here, and plays it from one of the providers below.
+      PLUGINS_LAVASRC_SOURCES_SPOTIFY: ${SPOTIFY_ENABLED:-false}
+      PLUGINS_LAVASRC_SPOTIFY_CLIENTID: ${SPOTIFY_CLIENT_ID:-}
+      PLUGINS_LAVASRC_SPOTIFY_CLIENTSECRET: ${SPOTIFY_CLIENT_SECRET:-}
+      PLUGINS_LAVASRC_SPOTIFY_COUNTRYCODE: ${SPOTIFY_COUNTRY:-US}
+      PLUGINS_LAVASRC_SPOTIFY_PLAYLISTLOADLIMIT: '6'
+      PLUGINS_LAVASRC_SPOTIFY_ALBUMLOADLIMIT: '6'
+      PLUGINS_LAVASRC_SPOTIFY_RESOLVEARTISTSINSEARCH: 'false'
+      PLUGINS_LAVASRC_SOURCES_APPLEMUSIC: 'true'
+      PLUGINS_LAVASRC_APPLEMUSIC_COUNTRYCODE: US
+      PLUGINS_LAVASRC_APPLEMUSIC_PLAYLISTLOADLIMIT: '6'
+      PLUGINS_LAVASRC_APPLEMUSIC_ALBUMLOADLIMIT: '6'
+      PLUGINS_LAVASRC_PROVIDERS_0: 'ytsearch:"%ISRC%"'
+      PLUGINS_LAVASRC_PROVIDERS_1: ytmsearch:%QUERY%
+      PLUGINS_LAVASRC_PROVIDERS_2: ytsearch:%QUERY%
+
+volumes:
+  plugins:
